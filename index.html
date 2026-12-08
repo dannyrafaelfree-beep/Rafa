@@ -1,0 +1,101 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Estudio Estadio 3D — Marca Personal</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@500;700;900&family=Space+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="css/style.css" />
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://unpkg.com/three@0.170.0/build/three.module.js",
+        "three/addons/": "https://unpkg.com/three@0.170.0/examples/jsm/"
+      }
+    }
+  </script>
+</head>
+<body>
+  <!-- Canvas 3D Principal -->
+  <canvas id="space-office-canvas"></canvas>
+
+  <!-- Pantalla de Carga -->
+  <div id="loader-screen" class="loader-screen">
+    <div class="loader-ring"></div>
+    <h1 class="loader-title">INICIALIZANDO ESTACIÓN ORBITAL</h1>
+    <p class="loader-sub">Cargando oficina futurista en el espacio 3D...</p>
+  </div>
+
+  <!-- HUD Superior -->
+  <header class="hud-top">
+    <div class="brand-badge">
+      <span class="status-dot"></span>
+      <div>
+        <div class="brand-name">ESTUDIO ESTADIO // 3D</div>
+        <div class="brand-tag">Programador · Capitán Tricampeón · Gamer · Meta &amp; Triunfo</div>
+      </div>
+    </div>
+
+    <div class="hud-controls">
+      <button id="btn-rain" class="hud-btn active" title="Activar/Desactivar Lluvia en el estadio y sonido ambiental">
+        <span class="btn-icon">🌧️</span>
+        <span class="btn-label">Lluvia: ON</span>
+      </button>
+      <button id="btn-music" class="hud-btn" title="Activar/Desactivar Música (Lolabúm - Ventana)">
+        <span class="btn-icon">🎧</span>
+        <span class="btn-label">Lolabúm: OFF</span>
+      </button>
+      <button id="btn-overview" class="hud-btn accent" title="Vista general de toda la estación">
+        <span class="btn-icon">🛸</span>
+        <span class="btn-label">Vista Global</span>
+      </button>
+    </div>
+  </header>
+
+  <!-- Etiquetas Flotantes 3D (se posicionan dinámicamente sobre objetos 3D) -->
+  <div id="floating-labels" class="floating-labels"></div>
+
+  <!-- Panel Inspector de Elemento 3D -->
+  <aside id="inspector-card" class="inspector-card hidden" aria-live="polite">
+    <button id="inspector-close" class="inspector-close" aria-label="Cerrar panel">&times;</button>
+    <div id="inspector-badge" class="inspector-badge">ZONA 3D</div>
+    <h2 id="inspector-title" class="inspector-title">Título</h2>
+    <p id="inspector-desc" class="inspector-desc">Descripción</p>
+    <ul id="inspector-stats" class="inspector-stats"></ul>
+    <div class="inspector-hint">Haz clic en otros objetos 3D o usa la barra inferior para viajar horizontalmente.</div>
+  </aside>
+
+  <!-- Barra de Navegación Horizontal Inferior -->
+  <nav class="hud-bottom" aria-label="Navegación horizontal de la oficina 3D">
+    <div class="nav-track">
+      <button class="zone-btn active" data-zone="0">
+        <span class="zone-num">01</span>
+        <span class="zone-name">Estación Dev</span>
+      </button>
+      <button class="zone-btn" data-zone="1">
+        <span class="zone-num">02</span>
+        <span class="zone-name">Vitrina &amp; Trofeos</span>
+      </button>
+      <button class="zone-btn" data-zone="2">
+        <span class="zone-num">03</span>
+        <span class="zone-name">Núcleo León</span>
+      </button>
+      <button class="zone-btn" data-zone="3">
+        <span class="zone-num">04</span>
+        <span class="zone-name">Estudios &amp; Meta</span>
+      </button>
+    </div>
+
+    <div class="scroll-hint">
+      <span>⬅️ Rueda del ratón / Arrastra / Flechas ➡️</span>
+      <div class="progress-bar-wrap">
+        <div id="rail-progress" class="progress-bar-fill"></div>
+      </div>
+    </div>
+  </nav>
+
+  <script type="module" src="js/main.js"></script>
+</body>
+</html>
