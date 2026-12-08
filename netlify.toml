@@ -1,0 +1,3 @@
+# Netlify: página estática sin compilar; se publica la raíz del repo (ver DESPLIEGUE.md)
+[build]
+  publish = "."
