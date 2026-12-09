@@ -104,7 +104,7 @@ curl -sI "${URL}js/main.js" | head -1              # también 200
 3. Si cambiaste la página, **vuelve a generar `subir-a-netlify.zip`** para que no quede viejo:
 
 ```bash
-zip -r subir-a-netlify.zip index.html css js gpu-benchmarks
+rm -f subir-a-netlify.zip && zip -r subir-a-netlify.zip index.html css js gpu-benchmarks
 ```
 
    En Windows: selecciona `index.html`, `css`, `js` y `gpu-benchmarks` → clic derecho → **Comprimir en archivo ZIP** → nómbralo `subir-a-netlify.zip`.

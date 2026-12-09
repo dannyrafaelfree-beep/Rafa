@@ -89,7 +89,7 @@ Si te piden publicar o desplegar, sigue **DESPLIEGUE.md** paso a paso (también 
 | Netlify | `https://rafa-estudio-estadio.netlify.app` |
 | Vercel | `https://rafa-estudio-estadio.vercel.app` |
 
-`subir-a-netlify.zip` es la página lista para arrastrar a Netlify Drop (generada el 2026-12-09). **Si cambias la página, vuelve a generarlo** con `zip -r subir-a-netlify.zip index.html css js gpu-benchmarks` y súbelo junto con el cambio (`gpu-benchmarks/` tiene que ir: sin esa carpeta la página no reconoce la tarjeta gráfica y usa un nivel de calidad de respaldo).
+`subir-a-netlify.zip` es la página lista para arrastrar a Netlify Drop (generada el 2026-12-09). **Si cambias la página, vuelve a generarlo** con `rm -f subir-a-netlify.zip && zip -r subir-a-netlify.zip index.html css js gpu-benchmarks` y súbelo junto con el cambio (`gpu-benchmarks/` tiene que ir: sin esa carpeta la página no reconoce la tarjeta gráfica y usa un nivel de calidad de respaldo).
 
 Estado al 2026-12-09: aún no está publicada. Repo: `dannyrafaelfree-beep/Rafa`, rama `main`.
 

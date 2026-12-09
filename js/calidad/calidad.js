@@ -39,7 +39,7 @@ const ORDEN = ['bajo', 'medio', 'alto'];
 
 export const NIVELES = {
   alto: {
-    nombre: 'alto', pixelRatioMax: 2, antialias: true,
+    nombre: 'alto', pixelRatioMax: 1.75, antialias: true,
     sombras: 'reales', mapaSombra: 2048,
     brillo: true, efectosCaros: true, materialesBaratos: false,
     densidad: 1, texturas: 1, fpsMax: 60,
@@ -88,8 +88,10 @@ async function detectarNivel() {
   if (!r || r.type === 'FALLBACK') nivel = movil ? 'medio' : 'alto';
   else if (r.type === 'WEBGL_UNSUPPORTED' || r.type === 'BLOCKLISTED') nivel = 'bajo';
   else nivel = r.tier >= 3 ? 'alto' : r.tier === 2 ? 'medio' : 'bajo';
-  // Los iPhone desde hace años mueven bien estas escenas: el vigilante corrige si no.
-  if (movil && /apple/i.test(gpu) && nivel === 'medio') nivel = 'alto';
+  // iPhone o iPad más nuevo que los datos de detect-gpu (no lo conoce): mueve bien
+  // estas escenas. Los modelos viejos sí están en los datos y conservan su nivel.
+  const ios = /iPhone|iPad|iPod/i.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
+  if (ios && r && r.type === 'FALLBACK') nivel = 'alto';
   // Pocos núcleos o poca memoria: no empezar en alto.
   const nucleos = navigator.hardwareConcurrency || 8;
   const memoria = navigator.deviceMemory || 8;
@@ -170,8 +172,9 @@ function claveMaterial(m) {
   return [...p, ...colores, ...mapas, ...extra].join('|');
 }
 
-function excluidoEnCadena(o, raiz, excluir) {
-  for (let p = o; p && p !== raiz.parent; p = p.parent) {
+function excluidoEnCadena(o, raiz, excluir, conRaiz = true) {
+  const tope = conRaiz ? raiz.parent : raiz;
+  for (let p = o; p && p !== tope; p = p.parent) {
     if (p.userData && (p.userData.interactivo || p.userData.anima || p.userData.noJuntar)) return true;
     if (excluir(p)) return true;
   }
@@ -210,7 +213,7 @@ export function compartirMateriales(raiz, { excluir = () => false } = {}) {
  * negativa, ni lo marcado con userData.interactivo / anima / noJuntar o que
  * `excluir(obj)` devuelva true (también excluye a sus hijos).
  */
-export function juntarEstaticos(grupo, { excluir = () => false, minimo = 2 } = {}) {
+export function juntarEstaticos(grupo, { excluir = () => false, minimo = 2, dentroDeMarcado = false } = {}) {
   grupo.updateMatrixWorld(true);
   const inv = new THREE.Matrix4().copy(grupo.matrixWorld).invert();
   const lotes = new Map();
@@ -225,7 +228,7 @@ export function juntarEstaticos(grupo, { excluir = () => false, minimo = 2 } = {
     if (o.renderOrder !== 0 || !o.frustumCulled || o.layers.mask !== 1) return;
     if (o.onBeforeRender !== THREE.Object3D.prototype.onBeforeRender) return;
     for (let p = o; p && p !== grupo.parent; p = p.parent) if (!p.visible) return;
-    if (excluidoEnCadena(o, grupo, excluir)) return;
+    if (excluidoEnCadena(o, grupo, excluir, !dentroDeMarcado)) return;
     if (o.matrixWorld.determinant() < 0) return;
     const attrs = Object.keys(g.attributes).sort().map((k) => k + g.attributes[k].itemSize).join(',');
     const clave = [o.material.uuid, o.castShadow, o.receiveShadow, !!g.index, attrs].join('|');
@@ -318,13 +321,28 @@ export function sombrasDeContacto(objetos, { opacidad = 0.35, margen = 1.3, alto
 // ------------------------------------------------------------------
 // Contador ?fps
 // ------------------------------------------------------------------
+// Arriba al centro; si tapa algo de la página, al tocarlo se pasa abajo (y vuelve).
+const ARRIBA = 'calc(env(safe-area-inset-top, 0px) + 8px)';
+const ABAJO = 'calc(env(safe-area-inset-bottom, 0px) + 8px)';
 function crearContador() {
   const d = document.createElement('div');
   d.setAttribute('aria-hidden', 'true');
-  d.style.cssText = 'position:fixed;left:50%;top:8px;transform:translateX(-50%);z-index:99999;'
+  d.title = 'Toca para moverlo arriba o abajo';
+  d.style.cssText = `position:fixed;left:50%;top:${ARRIBA};bottom:auto;transform:translateX(-50%);z-index:99999;`
+    + 'max-width:calc(100vw - 16px);box-sizing:border-box;overflow:hidden;text-overflow:ellipsis;'
     + 'padding:5px 10px;border-radius:999px;background:rgba(250,249,245,.94);color:#141413;'
-    + 'border:1px solid #E2DCCF;font:600 12px/1.2 ui-monospace,SFMono-Regular,Menlo,monospace;'
-    + 'pointer-events:none;white-space:nowrap;box-shadow:0 2px 8px rgba(20,20,19,.08)';
+    + 'border:1px solid #E2DCCF;font:600 11px/1.2 ui-monospace,SFMono-Regular,Menlo,monospace;'
+    + 'cursor:pointer;white-space:nowrap;box-shadow:0 2px 8px rgba(20,20,19,.08)';
+  let abajo = false;
+  const mover = (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    abajo = !abajo;
+    d.style.top = abajo ? 'auto' : ARRIBA;
+    d.style.bottom = abajo ? ABAJO : 'auto';
+  };
+  d.addEventListener('pointerdown', (e) => e.stopPropagation());
+  d.addEventListener('click', mover);
   document.body.appendChild(d);
   return d;
 }
@@ -375,13 +393,13 @@ class Calidad {
   }
 
   /** Conecta el renderer y la escena ya creados. Aplica el nivel y arranca el vigilante. */
-  conectar({ renderer, scene, alCambiar, sombrasCada = 0, luzBaja = 0.9 } = {}) {
+  conectar({ renderer, scene, alCambiar, sombrasCada = 0, luzBaja = 0 } = {}) {
     this._renderer = renderer;
     this._scene = scene;
     this._sombrasCada = sombrasCada;
     this._luzBaja = luzBaja;
     if (alCambiar) this._oyentes.push(alCambiar);
-    scene.traverse((o) => { if (o.isLight && o.castShadow && o.shadow) this._luces.set(o, o.shadow.mapSize.x); });
+    scene.traverse((o) => { if (o.isLight && o.castShadow && o.shadow) this._luces.set(o, { x: o.shadow.mapSize.x, y: o.shadow.mapSize.y }); });
     if (renderer.shadowMap.enabled) {
       renderer.shadowMap.autoUpdate = false;
       renderer.shadowMap.needsUpdate = true;
@@ -467,9 +485,11 @@ class Calidad {
       const conSombras = a.sombras === 'reales';
       for (const [luz, original] of this._luces) {
         if (luz.castShadow !== conSombras) luz.castShadow = conSombras;
-        const tam = Math.min(original, a.mapaSombra || original);
-        if (conSombras && luz.shadow && luz.shadow.mapSize.x !== tam) {
-          luz.shadow.mapSize.set(tam, tam);
+        // Respeta la proporción original (hay sombras de 4096×2048): solo achica el lado mayor.
+        const f = a.mapaSombra ? Math.min(1, a.mapaSombra / Math.max(original.x, original.y)) : 1;
+        const tx = Math.round(original.x * f), ty = Math.round(original.y * f);
+        if (conSombras && luz.shadow && (luz.shadow.mapSize.x !== tx || luz.shadow.mapSize.y !== ty)) {
+          luz.shadow.mapSize.set(tx, ty);
           if (luz.shadow.map) { luz.shadow.map.dispose(); luz.shadow.map = null; }
         }
       }
@@ -526,8 +546,10 @@ class Calidad {
     if (ahora - f.desde < 500) return;
     f.valor = Math.round((f.n * 1000) / (ahora - f.desde));
     f.n = 0; f.desde = ahora;
-    const gpu = (this.gpu || '').replace(/^angle \(|\)$/gi, '').slice(0, 28);
-    this._contador.textContent = `${f.valor} fps · ${this.nivel}${this.modoLigero ? ' (ligero)' : ''} · ${objs} obj · ${(tris / 1000).toFixed(0)}k pol · ${gpu}`;
+    const base = `${f.valor} fps · ${this.nivel}${this.modoLigero ? ' (ligero)' : ''} · ${objs} obj · ${(tris / 1000).toFixed(0)}k pol`;
+    // En pantallas angostas no cabe el nombre de la tarjeta gráfica.
+    const gpu = (this.gpu || '').replace(/^angle \(|\)$/gi, '').slice(0, 24);
+    this._contador.textContent = window.innerWidth < 600 || !gpu ? base : `${base} · ${gpu}`;
   }
 }
 
