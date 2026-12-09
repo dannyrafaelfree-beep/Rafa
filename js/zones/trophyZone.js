@@ -4,7 +4,7 @@
 import * as THREE from 'three';
 import {
   std, glow, box, cyl, sph, cap, tor, at, tagInteractive, makeCanvas, toTexture, rrect, fitFont,
-  slatsTexture, parquetTexture, basketball, basketballTexture, drawLionEmblem, FONT_TITLE, FONT_TECH, FONT_BODY
+  slatsTexture, parquetTexture, basketball, basketballTexture, drawLionEmblem, lightPool, groupByMaterial, FONT_TITLE, FONT_TECH, FONT_BODY
 } from '../kit.js';
 
 const X0 = 12;
@@ -73,7 +73,7 @@ function basketballTrophy(n, scale = 1) {
     [0.0, 0.0], [0.05, 0.0], [0.05, 0.015], [0.02, 0.035], [0.016, 0.11], [0.03, 0.13], [0.03, 0.145],
     [0.06, 0.17], [0.1, 0.23], [0.118, 0.31], [0.12, 0.35], [0.11, 0.35], [0.1, 0.3]
   ].map(([x, y]) => new THREE.Vector2(x, y));
-  const cup = new THREE.Mesh(new THREE.LatheGeometry(profile, 48), au);
+  const cup = new THREE.Mesh(new THREE.LatheGeometry(profile, 24), au);
   cup.position.y = 0.15;
   g.add(cup);
   for (const s of [-1, 1]) {
@@ -83,7 +83,7 @@ function basketballTrophy(n, scale = 1) {
     g.add(h);
   }
   const ballMat = new THREE.MeshStandardMaterial({ map: basketballTexture(), color: 0xffd27a, metalness: 0.75, roughness: 0.3, envMapIntensity: 1.4 });
-  const ball = new THREE.Mesh(new THREE.SphereGeometry(0.085, 32, 24), ballMat);
+  const ball = new THREE.Mesh(new THREE.SphereGeometry(0.085, 16, 12), ballMat);
   ball.position.y = 0.56;
   g.add(ball);
   // estrellas por cada año
@@ -263,7 +263,9 @@ export function createTrophyZone(scene, labelAnchors) {
     // camiseta de capitán enmarcada
     const frame = box(0.7, 0.7, 0.035, black, 0.01);
     at(frame, 0, 1.92, -0.255, vit);
-    const jersey = new THREE.Mesh(new THREE.PlaneGeometry(0.62, 0.62), new THREE.MeshStandardMaterial({ map: jerseyCanvas(), roughness: 0.8 }));
+    // la camiseta brilla un poco por sí misma: antes la iluminaba la luz interior de la vitrina
+    const jerseyMap = jerseyCanvas();
+    const jersey = new THREE.Mesh(new THREE.PlaneGeometry(0.62, 0.62), new THREE.MeshStandardMaterial({ map: jerseyMap, roughness: 0.8, emissive: 0xffffff, emissiveMap: jerseyMap, emissiveIntensity: 0.45 }));
     jersey.position.set(0, 1.92, -0.235);
     vit.add(jersey);
     // brazalete de capitán sobre el estante
@@ -287,9 +289,16 @@ export function createTrophyZone(scene, labelAnchors) {
     const b1 = basketball(0.11);
     at(b1, 0.62, 1.617, 0.02, vit);
     at(tor(0.07, 0.012, black, 6, 24), 0.62, 1.512, 0.02, vit).rotation.x = Math.PI / 2;
-    const inner = new THREE.PointLight(0xfff0d8, 2.2, 2.4, 2);
-    inner.position.set(0, 2.05, 0.1);
-    vit.add(inner);
+    // luz interior de la vitrina (antes una luz puntual): charcos cálidos falsos
+    const poolBase = lightPool(1.0, 0xfff0d8, 0.45);
+    poolBase.rotation.x = -Math.PI / 2;
+    poolBase.scale.set(2.0, 0.6, 1);
+    poolBase.position.set(0, 0.603, 0);
+    vit.add(poolBase);
+    const poolBack = lightPool(1.0, 0xfff0d8, 0.32);
+    poolBack.scale.set(2.0, 1.5, 1);
+    poolBack.position.set(0, 1.55, -0.272);
+    vit.add(poolBack);
   }
   vit.position.set(0, 0, -2.38);
   zone.add(vit);
@@ -360,7 +369,8 @@ export function createTrophyZone(scene, labelAnchors) {
       at(cyl(0.008, 0.008, 0.03, std(0xd8a842, { metalness: 1 }), 8), x, y, 0.04, medals).rotation.x = Math.PI / 2;
       faces[k] = faces[k] || new THREE.MeshStandardMaterial({ map: medalFaceTexture(k), metalness: 0.85, roughness: 0.3, envMapIntensity: 1.5 });
       const rim = std(k === 'gold' ? 0xc9932e : k === 'silver' ? 0xaeb5bf : 0xa8653a, { metalness: 1, roughness: 0.3 });
-      const medal = new THREE.Mesh(new THREE.CylinderGeometry(0.075, 0.075, 0.014, 40), [rim, faces[k], rim]);
+      const medalGeo = new THREE.CylinderGeometry(0.075, 0.075, 0.014, 16);
+      const medal = new THREE.Mesh(medalGeo, groupByMaterial(medalGeo, [rim, faces[k], rim]));
       medal.rotation.x = Math.PI / 2;
       medal.position.set(x, y - 0.25, 0.045);
       medals.add(medal);
@@ -389,7 +399,7 @@ export function createTrophyZone(scene, labelAnchors) {
     const profile = [
       [0, 0], [0.045, 0], [0.04, 0.02], [0.018, 0.05], [0.015, 0.14], [0.04, 0.17], [0.11, 0.25], [0.13, 0.36], [0.12, 0.36], [0.1, 0.27]
     ].map(([x, y]) => new THREE.Vector2(x, y));
-    const cup = new THREE.Mesh(new THREE.LatheGeometry(profile, 48), chrome);
+    const cup = new THREE.Mesh(new THREE.LatheGeometry(profile, 24), chrome);
     cup.position.y = 0.94;
     gamer.add(cup);
     const lip = tor(0.126, 0.007, glow(0x58f03a, 2.6), 8, 48);
@@ -406,9 +416,10 @@ export function createTrophyZone(scene, labelAnchors) {
     plaque.position.set(0, 0.62, 0.37);
     plaque.rotation.x = -0.05;
     gamer.add(plaque);
-    const gl = new THREE.PointLight(0x7ec4ff, 1.4, 2.4, 2);
-    gl.position.set(0, 1.5, 0.4);
-    gamer.add(gl);
+    const pool = lightPool(0.75, 0x7ec4ff, 0.2);
+    pool.rotation.x = -Math.PI / 2;
+    pool.position.set(0, 0.004, 0.1);
+    gamer.add(pool);
   }
   gamer.position.set(2.85, 0, -1.7);
   gamer.scale.setScalar(1.2);

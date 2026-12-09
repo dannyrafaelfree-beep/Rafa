@@ -14,6 +14,7 @@ import { createDeskZone } from './zones/deskZone.js';
 import { createTrophyZone } from './zones/trophyZone.js';
 import { createSkillsZone } from './zones/skillsZone.js';
 import { createStudiesZone } from './zones/studiesZone.js';
+import { calidad, compartirMateriales, juntarEstaticos, sombrasDeContacto } from './calidad/calidad.js';
 
 const $ = (id) => document.getElementById(id);
 const mobile = window.matchMedia('(pointer: coarse)').matches || window.innerWidth < 760;
@@ -36,9 +37,11 @@ const ITEM_IDS = Object.keys(INTERACTIVE_ITEMS);
 $('stat-total').textContent = String(ITEM_IDS.length);
 
 // ---------- Render ----------
+// Nivel de calidad (alto, medio o bajo) según el aparato: ver js/calidad/calidad.js
+await calidad.iniciar();
 const canvas = $('scene');
-const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
-renderer.setPixelRatio(Math.min(window.devicePixelRatio, mobile ? 1.5 : 1.75));
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: calidad.ajustes.antialias, powerPreference: 'high-performance' });
+renderer.setPixelRatio(calidad.pixelRatio());
 renderer.setSize(window.innerWidth, window.innerHeight);
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.toneMapping = THREE.NeutralToneMapping;
@@ -51,15 +54,18 @@ scene.fog = new THREE.Fog(0x34456a, 34, 150);
 const camera = new THREE.PerspectiveCamera(50, window.innerWidth / window.innerHeight, 0.1, 400);
 camera.position.set(0, 2.4, 7.45);
 
+// El brillo (bloom) solo en el nivel alto; se crea la primera vez que hace falta.
 let composer = null;
 let bloom = null;
-if (!mobile) {
+function ensureComposer() {
+  if (composer) return;
   composer = new EffectComposer(renderer);
   composer.addPass(new RenderPass(scene, camera));
   bloom = new UnrealBloomPass(new THREE.Vector2(window.innerWidth, window.innerHeight), 0.42, 0.55, 0.9);
   composer.addPass(bloom);
   composer.addPass(new OutputPass());
 }
+if (calidad.ajustes.brillo) ensureComposer();
 
 // ---------- Interfaz ----------
 const ui = (() => {
@@ -180,8 +186,21 @@ async function boot() {
   setLoad(0.88);
   await frame();
   [world.group, desk.group, trophies.group, skills.group, studies.group].forEach((g) => enableShadows(g));
+  optimizeScene();
   scene.traverse((o) => {
     if (o.isMesh && o.userData.itemId) interactive.push(o);
+  });
+  calidad.conectar({
+    renderer,
+    scene,
+    luzBaja: 0, // en bajo sube el cielo (abajo) en vez de agregar una cuarta luz
+    alCambiar: (a) => {
+      if (a.brillo) ensureComposer();
+      layout();
+      world.setDensity(a.densidad);
+      world.setCheapLight(a.materialesBaratos);
+      syncLightMode();
+    }
   });
   buildLabels();
   applyHash();
@@ -194,6 +213,125 @@ async function boot() {
   btnEnter.querySelector('.btn-label').textContent = 'Entrar al estudio';
   document.body.classList.add('ready');
 }
+
+// ---------- Rendimiento: menos piezas y materiales (no cambia cómo se ve) ----------
+// 1) Corre las animaciones unos instantes para saber qué se mueve o cambia de color.
+// 2) Lo que se mueve no proyecta sombra (las sombras están congeladas).
+// 3) Comparte materiales iguales y junta las piezas fijas: dentro de cada objeto
+//    animado, de cada objeto que se puede tocar y de cada zona.
+// 4) Prepara las sombras falsas del nivel bajo.
+function optimizeScene() {
+  const zoneGroups = [world.group, world.outside, desk.group, trophies.group, skills.group, studies.group];
+  const snap = (o) => {
+    const v = [o.position.x, o.position.y, o.position.z, o.quaternion.x, o.quaternion.y, o.quaternion.z, o.quaternion.w, o.scale.x, o.scale.y, o.scale.z].map((n) => n.toFixed(5));
+    v.push(o.visible);
+    if (o.isMesh && o.geometry.attributes.position) v.push(o.geometry.attributes.position.version);
+    if (o.isInstancedMesh) v.push(o.instanceMatrix.version, o.instanceColor ? o.instanceColor.version : 0);
+    return v.join(',');
+  };
+  const snapMat = (m) => [m.color && m.color.getHexString(), m.emissive && m.emissive.getHexString(), m.opacity, m.emissiveIntensity, m.visible].join(',');
+  const before = new Map();
+  const beforeMat = new Map();
+  scene.traverse((o) => {
+    before.set(o, snap(o));
+    if (o.isMesh) [].concat(o.material).forEach((m) => beforeMat.set(m, snapMat(m)));
+  });
+  desk.setMusic(true);
+  skills.setMusic(true);
+  for (const t of [0.37, 1.91, 4.33, 7.77, 12.13]) {
+    desk.update(t, 0.05);
+    trophies.update(t, 0.05);
+    skills.update(t, 0.05);
+    studies.update(t, 0.05);
+    scene.traverse((o) => {
+      if (snap(o) !== before.get(o)) o.userData.anima = true;
+      if (!o.isMesh) return;
+      [].concat(o.material).forEach((m) => {
+        if (snapMat(m) !== beforeMat.get(m)) {
+          m.userData.sinCompartir = true;
+          o.userData.anima = true;
+        }
+      });
+    });
+  }
+  desk.setMusic(false);
+  skills.setMusic(false);
+  const moving = (o) => {
+    for (let p = o; p; p = p.parent) if (p.userData.anima) return true;
+    return false;
+  };
+  scene.traverse((o) => {
+    if (o.isMesh && moving(o)) o.castShadow = false;
+  });
+
+  // sombras falsas (nivel bajo): bajo los muebles que tocan el piso, medidos antes de juntar
+  const caja = new THREE.Box3();
+  const tam = new THREE.Vector3();
+  const onFloor = [];
+  [desk.group, trophies.group, skills.group, studies.group].forEach((g) =>
+    g.children.forEach((c) => {
+      if (c.isInstancedMesh || c.isPoints) return;
+      caja.setFromObject(c);
+      if (caja.isEmpty()) return;
+      caja.getSize(tam);
+      if (caja.min.y < 0.08 && tam.y > 0.25 && tam.x * tam.z > 0.05 && tam.x * tam.z < 6) onFloor.push(c);
+    })
+  );
+  const blobs = sombrasDeContacto(onFloor, { opacidad: 0.32, margen: 1.25 });
+  const parts = blobs.children;
+  if (parts.length) {
+    const inst = new THREE.InstancedMesh(parts[0].geometry, parts[0].material, parts.length);
+    parts.forEach((c, i) => {
+      c.updateMatrix();
+      inst.setMatrixAt(i, c.matrix);
+    });
+    inst.renderOrder = -1;
+    inst.raycast = () => {};
+    inst.userData.sinAbaratar = true;
+    scene.add(calidad.registrarSoloBajo(inst));
+  }
+
+  compartirMateriales(scene);
+
+  const itemRoots = [];
+  scene.traverse((o) => {
+    const id = o.userData.itemId;
+    if (!id) return;
+    for (let p = o.parent; p; p = p.parent) if (p.userData.itemId === id) return;
+    itemRoots.push(o);
+  });
+  const animated = [];
+  scene.traverse((o) => {
+    if (o.userData.anima && !o.isMesh) animated.push(o);
+  });
+  animated.forEach((g) => {
+    delete g.userData.anima;
+    juntarEstaticos(g);
+    g.userData.anima = true;
+  });
+  itemRoots.forEach((r) => {
+    if (!r.isMesh && !r.userData.anima) juntarEstaticos(r);
+  });
+  zoneGroups.forEach((g) => juntarEstaticos(g, { excluir: (o) => o.userData.itemId !== undefined }));
+  // lo juntado dentro de un objeto que se puede tocar sigue abriendo su ficha
+  itemRoots.forEach((r) =>
+    r.traverse((c) => {
+      if (c.isMesh && !c.userData.itemId) c.userData.itemId = r.userData.itemId;
+    })
+  );
+}
+
+// ---------- Modo ligero ----------
+const btnLight = $('btn-ligero');
+function syncLightMode() {
+  btnLight.classList.toggle('on', calidad.modoLigero);
+  btnLight.setAttribute('aria-pressed', String(calidad.modoLigero));
+}
+btnLight.addEventListener('click', () => {
+  calidad.ponerModoLigero(!calidad.modoLigero);
+  syncLightMode();
+});
+syncLightMode();
 
 // ---------- Etiquetas ----------
 function buildLabels() {
@@ -263,6 +401,7 @@ function layout() {
   camera.updateProjectionMatrix();
   renderer.setSize(w, h);
   if (composer) {
+    composer.setPixelRatio(calidad.pixelRatio());
     composer.setSize(w, h);
     bloom.setSize(w, h);
   }
@@ -457,7 +596,9 @@ function openItem(id, obj = null) {
 
 // ---------- Bucle ----------
 const clock = new THREE.Clock();
-function tick() {
+let cutaway = false;
+function tick(time) {
+  if (!calidad.cuadro(time)) return; // respeta el límite de fps del nivel
   const dt = Math.min(clock.getDelta(), 0.05);
   const t = clock.elapsedTime;
   if (!ready) return;
@@ -485,8 +626,13 @@ function tick() {
   camera.position.copy(camPos);
   camera.lookAt(lookAt);
 
-  world.update(t, dt, railX);
-  world.setCutaway(camera.position.y > 4.4);
+  if (world.update(t, dt, railX)) calidad.actualizarSombras();
+  const cut = camera.position.y > 4.4;
+  if (cut !== cutaway) {
+    cutaway = cut;
+    world.setCutaway(cut);
+    calidad.actualizarSombras();
+  }
   desk.update(t, dt);
   trophies.update(t, dt);
   skills.update(t, dt);
@@ -510,7 +656,7 @@ function tick() {
   }
   updateLabels();
 
-  if (composer) composer.render();
+  if (composer && calidad.ajustes.brillo) composer.render();
   else renderer.render(scene, camera);
 }
 renderer.setAnimationLoop(tick);

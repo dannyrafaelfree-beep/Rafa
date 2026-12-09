@@ -4,8 +4,9 @@
 import * as THREE from 'three';
 import {
   std, glow, box, cyl, sph, tor, at, tagInteractive, makeCanvas, toTexture, rrect, fitFont, rand,
-  noiseTexture, FONT_TITLE, FONT_TECH, FONT_BODY
+  noiseTexture, lightPool, FONT_TITLE, FONT_TECH, FONT_BODY
 } from '../kit.js';
+import { calidad } from '../calidad/calidad.js';
 
 const X0 = 36;
 
@@ -120,7 +121,7 @@ function starShape(R, r, n = 5) {
   return s;
 }
 
-export function createStudiesZone(scene, labelAnchors, { mobile = false } = {}) {
+export function createStudiesZone(scene, labelAnchors) {
   const zone = new THREE.Group();
   zone.position.x = X0;
   scene.add(zone);
@@ -131,6 +132,7 @@ export function createStudiesZone(scene, labelAnchors, { mobile = false } = {}) 
   // ----- Puerta a la universidad -----
   const uni = new THREE.Group();
   let capG;
+  let sparkMesh;
   const sparkles = [];
   {
     at(box(2.0, 0.09, 0.9, stone, 0.01), 0, 0.045, 0.1, uni);
@@ -159,9 +161,15 @@ export function createStudiesZone(scene, labelAnchors, { mobile = false } = {}) 
     );
     door.position.set(0, 1.33, -0.22);
     uni.add(door);
-    const doorLight = new THREE.PointLight(0xffc98a, 3, 3.5, 2);
-    doorLight.position.set(0, 1.4, 0.4);
-    uni.add(doorLight);
+    // luz cálida que sale de la puerta (antes una luz puntual; ahora charcos falsos)
+    const poolStep = lightPool(0.85, 0xffc98a, 0.32);
+    poolStep.rotation.x = -Math.PI / 2;
+    poolStep.position.set(0, 0.182, 0.0);
+    uni.add(poolStep);
+    const poolFloor = lightPool(1.35, 0xffc98a, 0.22);
+    poolFloor.rotation.x = -Math.PI / 2;
+    poolFloor.position.set(0, 0.004, 0.75);
+    uni.add(poolFloor);
     // birrete flotante
     capG = new THREE.Group();
     const board = box(0.44, 0.022, 0.44, navy, 0.006);
@@ -205,14 +213,13 @@ export function createStudiesZone(scene, labelAnchors, { mobile = false } = {}) 
     uni.add(books);
     // destellos de la puerta
     const r = rand(5);
+    sparkMesh = new THREE.InstancedMesh(new THREE.SphereGeometry(0.012, 6, 4), glow(0xfff0c8, 3), 16);
+    sparkMesh.userData.noShadow = true;
+    sparkMesh.frustumCulled = false;
     for (let i = 0; i < 16; i++) {
-      const s = sph(0.012, glow(0xfff0c8, 3), 6, 4);
-      s.userData.noShadow = true;
-      s.userData.base = new THREE.Vector3((r() - 0.5) * 0.9, 0.4 + r() * 1.9, -0.1 + r() * 0.3);
-      s.userData.ph = r() * 6;
-      uni.add(s);
-      sparkles.push(s);
+      sparkles.push({ base: new THREE.Vector3((r() - 0.5) * 0.9, 0.4 + r() * 1.9, -0.1 + r() * 0.3), ph: r() * 6 });
     }
+    uni.add(sparkMesh);
   }
   uni.position.set(-2.0, 0, -2.25);
   zone.add(uni);
@@ -261,20 +268,23 @@ export function createStudiesZone(scene, labelAnchors, { mobile = false } = {}) 
     });
     pod.position.set(0, 0, -1.35);
     meta.add(pod);
-    star = new THREE.Mesh(new THREE.ExtrudeGeometry(starShape(0.34, 0.145), { depth: 0.07, bevelEnabled: true, bevelSize: 0.015, bevelThickness: 0.015, bevelSegments: 2 }), goldM);
+    // la estrella brilla un poco por sí misma (antes la iluminaba una luz puntual)
+    const starMat = new THREE.MeshStandardMaterial({ color: 0xd8a842, metalness: 1, roughness: 0.24, envMapIntensity: 1.6, emissive: 0xffb347, emissiveIntensity: 0.28 });
+    star = new THREE.Mesh(new THREE.ExtrudeGeometry(starShape(0.34, 0.145), { depth: 0.07, bevelEnabled: true, bevelSize: 0.015, bevelThickness: 0.015, bevelSegments: 1 }), starMat);
     star.geometry.center();
     star.position.set(0, 1.18, -1.35);
     meta.add(star);
-    const starGlow = new THREE.PointLight(0xffd27a, 2.4, 3, 2);
-    starGlow.position.set(0, 1.4, -0.9);
-    meta.add(starGlow);
+    const starPool = lightPool(0.9, 0xffd27a, 0.28);
+    starPool.rotation.x = -Math.PI / 2;
+    starPool.position.set(0, 0.004, -0.75);
+    meta.add(starPool);
   }
   meta.position.set(2.2, 0, -0.9);
   zone.add(meta);
   tagInteractive(meta, 'finish_line');
 
   // confeti
-  const N = mobile ? 120 : 240;
+  const N = 240;
   const confGeo = new THREE.PlaneGeometry(0.04, 0.024);
   const confMat = new THREE.MeshStandardMaterial({ side: THREE.DoubleSide, roughness: 0.6 });
   const conf = new THREE.InstancedMesh(confGeo, confMat, N);
@@ -295,6 +305,7 @@ export function createStudiesZone(scene, labelAnchors, { mobile = false } = {}) 
   }
   conf.userData.noShadow = true;
   zone.add(conf);
+  calidad.registrarDensidad(conf, { minimo: 60 });
   const dummy = new THREE.Object3D();
 
   labelAnchors.push(
@@ -308,11 +319,15 @@ export function createStudiesZone(scene, labelAnchors, { mobile = false } = {}) 
       capG.rotation.y = t * 0.6;
       capG.position.y = 1.75 + Math.sin(t * 1.3) * 0.06;
       capG.rotation.z = Math.sin(t * 0.9) * 0.08;
-      sparkles.forEach((s) => {
-        const b = s.userData.base;
-        s.position.set(b.x + Math.sin(t * 0.7 + s.userData.ph) * 0.05, b.y + ((t * 0.12 + s.userData.ph) % 1) * 0.3, b.z);
-        s.scale.setScalar(0.6 + 0.6 * Math.abs(Math.sin(t * 2 + s.userData.ph)));
+      sparkles.forEach((s, i) => {
+        const b = s.base;
+        dummy.position.set(b.x + Math.sin(t * 0.7 + s.ph) * 0.05, b.y + ((t * 0.12 + s.ph) % 1) * 0.3, b.z);
+        dummy.rotation.set(0, 0, 0);
+        dummy.scale.setScalar(0.6 + 0.6 * Math.abs(Math.sin(t * 2 + s.ph)));
+        dummy.updateMatrix();
+        sparkMesh.setMatrixAt(i, dummy.matrix);
       });
+      sparkMesh.instanceMatrix.needsUpdate = true;
       star.rotation.y = t * 1.1;
       star.position.y = 1.18 + Math.sin(t * 1.6) * 0.05;
       flags.forEach((f) => {
@@ -325,7 +340,7 @@ export function createStudiesZone(scene, labelAnchors, { mobile = false } = {}) 
         }
         pos.needsUpdate = true;
       });
-      for (let i = 0; i < N; i++) {
+      for (let i = 0; i < conf.count; i++) {
         const d = confData[i];
         const p = (t * d.sp + d.ph) % 1;
         dummy.position.set(d.x + Math.sin(t * d.w + d.ph * 9) * 0.12, 4.6 - p * 4.6, d.z + Math.cos(t * d.w * 0.7 + d.ph * 5) * 0.08);

@@ -18,7 +18,7 @@ Una página estática de HTML, CSS y JavaScript sin compilar. Usa módulos de Ja
 
 Archivos que ya están listos (no hay que cambiarlos):
 
-- `subir-a-netlify.zip`: `index.html`, `css/` y `js/` comprimidos, listos para arrastrar.
+- `subir-a-netlify.zip`: `index.html`, `css/`, `js/` y `gpu-benchmarks/` comprimidos, listos para arrastrar. `gpu-benchmarks/` son los datos con los que la página reconoce la tarjeta gráfica del aparato y elige su nivel de calidad; tiene que ir publicada junto con lo demás.
 - `.nojekyll`: le dice a GitHub Pages que publique los archivos tal cual.
 - `netlify.toml`: le dice a Netlify que publique la raíz, sin compilar.
 - `vercel.json`: lo mismo para Vercel.
@@ -104,10 +104,10 @@ curl -sI "${URL}js/main.js" | head -1              # también 200
 3. Si cambiaste la página, **vuelve a generar `subir-a-netlify.zip`** para que no quede viejo:
 
 ```bash
-zip -r subir-a-netlify.zip index.html css js
+zip -r subir-a-netlify.zip index.html css js gpu-benchmarks
 ```
 
-   En Windows: selecciona `index.html`, `css` y `js` → clic derecho → **Comprimir en archivo ZIP** → nómbralo `subir-a-netlify.zip`.
+   En Windows: selecciona `index.html`, `css`, `js` y `gpu-benchmarks` → clic derecho → **Comprimir en archivo ZIP** → nómbralo `subir-a-netlify.zip`.
 
 4. Sube los cambios:
 

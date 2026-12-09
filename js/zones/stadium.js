@@ -6,6 +6,7 @@ import {
   std, glow, box, cyl, sph, tor, at, makeCanvas, toTexture, rrect, rand, fitFont,
   parquetTexture, slatsTexture, noiseTexture, softDot, drawLionEmblem, FONT_TITLE, FONT_SCORE, FONT_TECH
 } from '../kit.js';
+import { calidad } from '../calidad/calidad.js';
 
 export const WORLD = {
   xMin: -8.6,
@@ -17,7 +18,7 @@ export const WORLD = {
 
 // ---------- Cielo ----------
 function createSky() {
-  const geo = new THREE.SphereGeometry(170, 48, 24);
+  const geo = new THREE.SphereGeometry(170, 32, 16);
   const mat = new THREE.ShaderMaterial({
     side: THREE.BackSide,
     depthWrite: false,
@@ -79,7 +80,7 @@ function courtCanvas() {
   const H = 1092;
   const [c, ctx] = makeCanvas(W, H);
   const wood = parquetTexture({ base: '#C99560', size: 1024, rows: 28, seed: 31 });
-  for (let x = 0; x < W; x += 1024) for (let y = 0; y < H; y += 1024) ctx.drawImage(wood, x, y);
+  for (let x = 0; x < W; x += 1024) for (let y = 0; y < H; y += 1024) ctx.drawImage(wood, x, y, 1024, 1024);
   const m = 34; // margen
   const s = (W - 2 * m) / 28; // px por metro (cancha de 28 x 15)
   const ox = m;
@@ -387,7 +388,7 @@ function floodTower(x, z, headY, aimX, aimZ, panelTex, coneMat) {
   head.rotation.x = 0.55;
   // cono de luz con la lluvia
   const len = 26;
-  const cone = new THREE.Mesh(new THREE.ConeGeometry(6.5, len, 32, 1, true), coneMat);
+  const cone = new THREE.Mesh(new THREE.ConeGeometry(6.5, len, 16, 1, true), coneMat);
   cone.position.set(0, -len / 2, 0);
   const pivot = new THREE.Group();
   pivot.position.copy(head.position);
@@ -432,7 +433,7 @@ function beamMaterial() {
 }
 
 // ---------- Mundo ----------
-export function createWorld(scene, { mobile = false } = {}) {
+export function createWorld(scene) {
   const world = new THREE.Group();
   scene.add(world);
   const sky = createSky();
@@ -577,10 +578,12 @@ export function createWorld(scene, { mobile = false } = {}) {
   ceiling.position.set(cx, WORLD.ceilingY, WORLD.windowZ + 6.5);
   world.add(ceiling);
   const cutaway = [ceiling];
+  ceiling.userData.noJuntar = true;
   at(box(span, 0.42, 0.5, std(0x231a14, { roughness: 0.8 })), cx, WORLD.ceilingY - 0.18, wz + 0.25, world);
   const stripMat = glow(0xffd7a8, 2.4);
   cutaway.push(at(box(span - 1, 0.03, 0.07, stripMat), cx, WORLD.ceilingY - 0.02, -1.6, world));
   cutaway.push(at(box(span - 1, 0.03, 0.07, stripMat), cx, WORLD.ceilingY - 0.02, 1.9, world));
+  cutaway.forEach((m) => (m.userData.noJuntar = true));
 
   // ----- Muros de los extremos -----
   const endTex = toTexture(slatsTexture({ base: '#7A5638', n: 18, seed: 9 }), { repeat: [3, 1] });
@@ -617,7 +620,7 @@ export function createWorld(scene, { mobile = false } = {}) {
     at(pot, x + 0.55, 0.275, wz + 1.0, world);
     const leafMat = std(0x3f7a4a, { roughness: 0.6 });
     for (let i = 0; i < 9; i++) {
-      const leaf = new THREE.Mesh(new THREE.SphereGeometry(0.2, 10, 8), leafMat);
+      const leaf = new THREE.Mesh(new THREE.SphereGeometry(0.2, 8, 6), leafMat);
       leaf.scale.set(0.45, 1.6, 0.12);
       const a = (i / 9) * Math.PI * 2;
       leaf.position.set(x + 0.55 + Math.cos(a) * 0.12, 0.85 + (i % 3) * 0.12, wz + 1.0 + Math.sin(a) * 0.12);
@@ -698,7 +701,7 @@ export function createWorld(scene, { mobile = false } = {}) {
     rim.rotation.x = Math.PI / 2;
     rim.position.set(bx - side * 0.28, cy + 3.05, courtCZ);
     g.add(rim);
-    const net = new THREE.Mesh(new THREE.CylinderGeometry(0.23, 0.15, 0.42, 20, 1, true), netMat);
+    const net = new THREE.Mesh(new THREE.CylinderGeometry(0.23, 0.15, 0.42, 12, 1, true), netMat);
     net.position.set(bx - side * 0.28, cy + 2.83, courtCZ);
     g.add(net);
     outside.add(g);
@@ -706,14 +709,22 @@ export function createWorld(scene, { mobile = false } = {}) {
 
   // gradas al fondo y a los lados
   const standMat = std(0x2a3550, { roughness: 0.85 });
-  const seatGeo = new THREE.BoxGeometry(0.46, 0.36, 0.42);
+  // de cada asiento solo se ven la tapa y el frente: 4 triángulos en vez de 12
+  const seatGeo = (() => {
+    const g = new THREE.BoxGeometry(0.46, 0.36, 0.42);
+    const idx = [];
+    for (const gr of g.groups) if (gr.materialIndex === 2 || gr.materialIndex === 4) for (let i = 0; i < gr.count; i++) idx.push(g.index.getX(gr.start + i));
+    g.setIndex(idx);
+    g.clearGroups();
+    return g;
+  })();
   const seatMat = new THREE.MeshStandardMaterial({ roughness: 0.6 });
   const rows = 10;
-  const perRow = mobile ? 70 : 104;
+  const perRow = 104;
   const seats = new THREE.InstancedMesh(seatGeo, seatMat, rows * perRow);
   const cols = seatsColors(rows * perRow, 5);
   const mtx = new THREE.Matrix4();
-  let k = 0;
+  const lugares = [];
   for (let r = 0; r < rows; r++) {
     const y = cy + 0.5 + r * 0.72;
     const z = courtCZ - 10.6 - r * 1.0;
@@ -722,16 +733,27 @@ export function createWorld(scene, { mobile = false } = {}) {
     for (let i = 0; i < perRow; i++) {
       const x = courtCX - 33 + (i / (perRow - 1)) * 66;
       if (Math.abs(x - courtCX) < 1.2 && r < 9) continue; // pasillo central
-      mtx.makeTranslation(x, y + 0.18, z + 0.1);
-      seats.setMatrixAt(k, mtx);
-      seats.setColorAt(k, cols[k]);
-      k++;
+      lugares.push([x, y + 0.18, z + 0.1]);
     }
   }
-  seats.count = k;
+  // orden al azar: cuando el nivel de calidad muestra menos asientos, faltan sueltos y no filas enteras
+  const rs = rand(63);
+  for (let i = lugares.length - 1; i > 0; i--) {
+    const j = Math.floor(rs() * (i + 1));
+    [lugares[i], lugares[j]] = [lugares[j], lugares[i]];
+  }
+  lugares.forEach(([x, y, z], k) => {
+    mtx.makeTranslation(x, y, z);
+    seats.setMatrixAt(k, mtx);
+    seats.setColorAt(k, cols[k]);
+  });
+  seats.count = lugares.length;
   seats.instanceMatrix.needsUpdate = true;
   if (seats.instanceColor) seats.instanceColor.needsUpdate = true;
+  seats.computeBoundingSphere();
   outside.add(seats);
+  // los asientos son baratos (una sola malla de 4 triángulos por asiento): en bajo quedan dos tercios
+  calidad.registrarDensidad(seats, { minimo: 800 });
 
   // techo de la grada del fondo
   at(box(72, 0.4, 7, std(0x161c2b, { roughness: 0.7 })), courtCX, cy + 12.2, courtCZ - 17.5, outside);
@@ -770,41 +792,48 @@ export function createWorld(scene, { mobile = false } = {}) {
   // ciudad al fondo
   {
     const r = rand(23);
-    const texes = [0, 1, 2].map((i) => {
+    const mats = [0, 1, 2].map((i) => {
       const t = toTexture(windowsCanvas(40 + i));
       t.wrapS = t.wrapT = THREE.RepeatWrapping;
-      return t;
+      return new THREE.MeshStandardMaterial({ color: 0x1a2236, roughness: 0.9, emissive: 0xffffff, emissiveMap: t, emissiveIntensity: 0.9 });
     });
     for (let i = 0; i < 46; i++) {
       const w = 4 + r() * 7;
       const h = 8 + r() * 26;
       const d = 4 + r() * 5;
-      const tex = texes[i % 3].clone();
-      tex.needsUpdate = true;
-      tex.repeat.set(w / 6, h / 12);
-      const b = new THREE.Mesh(
-        new THREE.BoxGeometry(w, h, d),
-        new THREE.MeshStandardMaterial({ color: 0x1a2236, roughness: 0.9, emissive: 0xffffff, emissiveMap: tex, emissiveIntensity: 0.9 })
-      );
+      const geo = new THREE.BoxGeometry(w, h, d);
+      const uv = geo.attributes.uv;
+      for (let k = 0; k < uv.count; k++) uv.setXY(k, uv.getX(k) * (w / 6), uv.getY(k) * (h / 12));
+      const b = new THREE.Mesh(geo, mats[i % 3]);
       b.position.set(-40 + r() * 116, cy + h / 2, -62 - r() * 40);
       outside.add(b);
     }
   }
 
   // lluvia y salpicaduras
-  const rain = createRain(mobile ? 2600 : 5200, new THREE.Box3(new THREE.Vector3(-16, cy, -42), new THREE.Vector3(52, 18, -3.9)));
+  const RAIN_N = 5200;
+  const SPLASH_N = 420;
+  const rain = createRain(RAIN_N, new THREE.Box3(new THREE.Vector3(-16, cy, -42), new THREE.Vector3(52, 18, -3.9)));
   outside.add(rain);
-  const splashes = createSplashes(mobile ? 220 : 420, courtCX, courtCZ, 29, 15.5, cy + 0.03);
+  const splashes = createSplashes(SPLASH_N, courtCX, courtCZ, 29, 15.5, cy + 0.03);
   outside.add(splashes);
+  const setDensity = (d) => {
+    rain.geometry.setDrawRange(0, Math.max(600, Math.round(RAIN_N * d)) * 2);
+    splashes.geometry.setDrawRange(0, Math.max(60, Math.round(SPLASH_N * d)));
+  };
+  setDensity(calidad.ajustes.densidad);
 
   // ----- Luces -----
-  const hemi = new THREE.HemisphereLight(0xa8bbe0, 0x4a3426, 0.55);
+  // Solo 3 luces reales en toda la escena: este cielo, el sol (key) y el foco del
+  // león. El cielo sube de 0,55 a 1,0 para cubrir el relleno que daban la luz de
+  // contraluz y la del estadio, que se quitaron.
+  const hemi = new THREE.HemisphereLight(0xa8bbe0, 0x4a3426, 1.0);
   scene.add(hemi);
   const key = new THREE.DirectionalLight(0xffe6c8, 1.55);
   key.castShadow = true;
-  key.shadow.mapSize.set(mobile ? 1024 : 2048, mobile ? 1024 : 2048);
-  key.shadow.camera.left = -9;
-  key.shadow.camera.right = 9;
+  key.shadow.mapSize.set(2048, 2048); // calidad.js lo baja a 1024 en el nivel medio
+  key.shadow.camera.left = -10;
+  key.shadow.camera.right = 10;
   key.shadow.camera.top = 7;
   key.shadow.camera.bottom = -5;
   key.shadow.camera.near = 1;
@@ -814,18 +843,19 @@ export function createWorld(scene, { mobile = false } = {}) {
   key.shadow.radius = 4;
   scene.add(key);
   scene.add(key.target);
-  const rim = new THREE.DirectionalLight(0x9ec2ff, 0.9);
-  scene.add(rim);
-  scene.add(rim.target);
-  const stadiumLight = new THREE.DirectionalLight(0xdfe8ff, 0.55);
-  stadiumLight.position.set(courtCX, 25, -5);
-  stadiumLight.target.position.set(courtCX, cy, courtCZ);
-  scene.add(stadiumLight);
-  scene.add(stadiumLight.target);
+  // El sol sigue a la cámara por tramos de 1,5 m: así las sombras (congeladas)
+  // solo se recalculan cuando cambia de tramo, no en cada cuadro.
+  let keyStep = null;
 
   let rainOn = true;
   return {
     group: world,
+    outside,
+    setDensity,
+    // nivel bajo: los materiales baratos no reciben la luz del entorno; el cielo la compensa
+    setCheapLight(on) {
+      hemi.intensity = on ? 1.6 : 1.0;
+    },
     setRain(on) {
       rainOn = on;
       rain.visible = on;
@@ -841,10 +871,13 @@ export function createWorld(scene, { mobile = false } = {}) {
       rain.material.uniforms.uTime.value = t;
       splashes.material.uniforms.uTime.value = t;
       if (rainOn) streakTex.offset.y += dt * 0.035;
-      key.position.set(camX + 3.5, 9, 7);
-      key.target.position.set(camX, 0.4, -1.2);
-      rim.position.set(camX - 2, 7, -12);
-      rim.target.position.set(camX, 1, 0);
+      const step = Math.round(camX / 1.5) * 1.5;
+      if (step === keyStep) return false;
+      keyStep = step;
+      key.position.set(step + 3.5, 9, 7);
+      key.target.position.set(step, 0.4, -1.2);
+      key.target.updateMatrixWorld();
+      return true; // hay que recalcular las sombras
     }
   };
 }

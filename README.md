@@ -21,6 +21,22 @@ node server.mjs
 
 Abre http://127.0.0.1:4173. Con doble clic en `index.html` no carga, porque usa módulos de JavaScript.
 
+## Rendimiento
+
+La página se adapta sola al aparato para ir fluida también en celulares sencillos:
+
+- **Niveles automáticos.** Al abrir, reconoce la tarjeta gráfica y elige un nivel: alto (computadoras y celulares potentes), medio o bajo. Si aun así va lenta, baja un nivel sola y lo recuerda una semana.
+- **Modo ligero.** El botón con el velocímetro, arriba a la derecha, fuerza el nivel bajo: menos resolución, sin brillo y con sombras más simples.
+- **Medir en tu celular.** Agrega `?fps` al final de la dirección (por ejemplo, `https://rafa-estudio-estadio.netlify.app/?fps`) y arriba aparecen los cuadros por segundo, el nivel y cuántos objetos y polígonos se dibujan. Con `?calidad=bajo`, `?calidad=medio` o `?calidad=alto` pruebas un nivel a mano; con `?calidad=auto` vuelve a detectar.
+
+| | Antes | Ahora |
+|---|---|---|
+| Polígonos de la escena | 142.844 | 40.480 |
+| Objetos dibujados por cuadro (computadora) | 622 | 175 |
+| Objetos dibujados por cuadro (celular, nivel medio) | 509 | 134 |
+| Luces reales | 13 | 3 |
+| Sombras | se recalculaban 60 veces por segundo | se calculan una vez y al moverse de zona |
+
 ## Cambiar los textos
 
 Todo el texto está en `js/data.js`. Cambia ahí lo que quieras sin tocar la escena.
@@ -30,7 +46,9 @@ Todo el texto está en `js/data.js`. Cambia ahí lo que quieras sin tocar la esc
 - `index.html`: estructura de la página, portada y el importmap que carga Three.js.
 - `js/data.js`: todos los textos: perfil, zonas, etiquetas y la ficha de cada objeto.
 - `js/main.js`: arranque, cámara sobre el riel, etiquetas, fichas, lluvia y música.
-- `js/kit.js`: piezas reutilizables: materiales, texturas dibujadas en canvas, balón y emblema del león.
+- `js/kit.js`: piezas reutilizables: materiales, texturas dibujadas en canvas, balón, emblema del león y charcos de luz.
+- `js/calidad/`: niveles de calidad automáticos y modo ligero (igual en todas las páginas del curso; no se edita).
+- `gpu-benchmarks/`: datos para reconocer la tarjeta gráfica del aparato.
 - `js/audio.js`: sonido de lluvia y música ambiente.
 - `js/zones/stadium.js`: el estudio (piso de cancha, ventanal, techo) y el estadio de noche bajo la lluvia.
 - `js/zones/deskZone.js`: Estación Dev: escritorio, PC gamer, Monster, LEGO, tocadiscos y Rafa programando.

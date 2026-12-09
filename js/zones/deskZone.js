@@ -5,7 +5,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import {
   std, glow, box, cyl, sph, cap, tor, at, tagInteractive, makeCanvas, toTexture, rrect, rand, fitFont,
-  parquetTexture, slatsTexture, basketball, drawLionEmblem, FONT_TITLE, FONT_TECH, FONT_BODY
+  parquetTexture, slatsTexture, basketball, drawLionEmblem, lightPool, groupByMaterial, boxFaces, FONT_TITLE, FONT_TECH, FONT_BODY
 } from '../kit.js';
 
 const X0 = 0; // centro de la zona
@@ -280,7 +280,7 @@ function brickGeo(w, d) {
   parts.push(body);
   for (let i = 0; i < w; i++)
     for (let j = 0; j < d; j++) {
-      const s = new THREE.CylinderGeometry(0.3 * U, 0.3 * U, 0.2 * U, 14);
+      const s = new THREE.CylinderGeometry(0.3 * U, 0.3 * U, 0.2 * U, 8);
       s.translate((i - (w - 1) / 2) * U, 1.3 * U, (j - (d - 1) / 2) * U);
       parts.push(s);
     }
@@ -351,7 +351,7 @@ function minifigure() {
   const p = tg.attributes.position;
   for (let i = 0; i < p.count; i++) if (p.getY(i) > 0) p.setX(i, p.getX(i) * 0.78);
   tg.computeVertexNormals();
-  const torso = new THREE.Mesh(tg, [orangeSide, orangeSide, orangeSide, orangeSide, jersey, orangeSide]);
+  const torso = new THREE.Mesh(tg, groupByMaterial(tg, [orangeSide, orangeSide, orangeSide, orangeSide, jersey, orangeSide]));
   torso.position.y = 0.183;
   g.add(torso);
   // brazos y manos
@@ -372,7 +372,7 @@ function minifigure() {
   g.add(ball);
   // cabeza
   at(cyl(0.012, 0.012, 0.01, yellow, 12), 0, 0.244, 0, g);
-  const head = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.05, 24), [
+  const head = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.05, 12), [
     new THREE.MeshStandardMaterial({ map: minifigFace(), roughness: 0.3 }),
     yellow,
     yellow
@@ -380,7 +380,7 @@ function minifigure() {
   head.position.y = 0.276;
   head.rotation.y = Math.PI;
   g.add(head);
-  const hair = new THREE.Mesh(new THREE.SphereGeometry(0.033, 20, 12, 0, Math.PI * 2, 0, Math.PI * 0.5), std(0x2b1d14, { roughness: 0.5 }));
+  const hair = new THREE.Mesh(new THREE.SphereGeometry(0.033, 10, 4, 0, Math.PI * 2, 0, Math.PI * 0.5), std(0x2b1d14, { roughness: 0.5 }));
   hair.position.y = 0.293;
   hair.scale.y = 0.75;
   g.add(hair);
@@ -630,7 +630,7 @@ export function createDeskZone(scene, labelAnchors) {
     const kglow = box(0.44, 0.004, 0.145, glow(0xff8a3d, 1.6));
     kglow.userData.noShadow = true;
     at(kglow, 0, 0.022, 0, kb);
-    const keyGeo = new THREE.BoxGeometry(0.023, 0.012, 0.023);
+    const keyGeo = boxFaces(0.023, 0.012, 0.023, [2, 4]); // de cada tecla se ven la tapa y el frente
     const keyMat = new THREE.MeshStandardMaterial({ roughness: 0.4 });
     const keys = new THREE.InstancedMesh(keyGeo, keyMat, 75);
     const m = new THREE.Matrix4();
@@ -686,10 +686,14 @@ export function createDeskZone(scene, labelAnchors) {
     tagInteractive(mon, 'programmer');
   });
   updaters.push((t) => code.update(t));
-  // luz que dan las pantallas sobre Rafa
-  const screenLight = new THREE.PointLight(0x9cc4ff, 1.6, 2.6, 2);
-  screenLight.position.set(0.1, TOP + 0.4, -1.2);
-  zone.add(screenLight);
+  // reflejo azul de las pantallas sobre el escritorio (antes una luz puntual)
+  {
+    const pool = lightPool(0.75, 0x9cc4ff, 0.24);
+    pool.rotation.x = -Math.PI / 2;
+    pool.scale.set(1.9, 0.9, 1);
+    pool.position.set(0.1, TOP + 0.012, -1.3);
+    zone.add(pool);
+  }
 
   // ----- Laptop -----
   {
@@ -805,7 +809,7 @@ export function createDeskZone(scene, labelAnchors) {
     a2.position.set(0.22, 0.43, 0);
     a2.rotation.z = -1.25;
     lamp.add(a2);
-    const shade = new THREE.Mesh(new THREE.ConeGeometry(0.07, 0.1, 24, 1, true), std(0x1d1f24, { side: THREE.DoubleSide, metalness: 0.4 }));
+    const shade = new THREE.Mesh(new THREE.ConeGeometry(0.07, 0.1, 12, 1, true), std(0x1d1f24, { side: THREE.DoubleSide, metalness: 0.4 }));
     shade.position.set(0.37, 0.46, 0);
     shade.rotation.z = -0.5;
     lamp.add(shade);
@@ -813,9 +817,11 @@ export function createDeskZone(scene, labelAnchors) {
     bulb.userData.noShadow = true;
     bulb.position.set(0.385, 0.425, 0);
     lamp.add(bulb);
-    const light = new THREE.PointLight(0xffc68a, 3.2, 3.2, 2);
-    light.position.set(0.4, 0.38, 0);
-    lamp.add(light);
+    // charco de luz cálida bajo la lámpara (antes una luz puntual)
+    const pool = lightPool(1.15, 0xffc68a, 0.55);
+    pool.rotation.x = -Math.PI / 2;
+    pool.position.set(0.3, 0.006, 0.12);
+    lamp.add(pool);
     lamp.position.set(-1.38, TOP, -1.62);
     lamp.rotation.y = -0.5;
     zone.add(lamp);
@@ -861,7 +867,8 @@ export function createDeskZone(scene, labelAnchors) {
   const skin = std(0xf1c27d, { roughness: 0.6 });
   const hairMat = std(0x1e1b18, { roughness: 0.65 });
   {
-    const torso = cap(0.17, 0.26, hoodie, 6, 18);
+    // el torso es protagonista: más segmentos que la regla general de cápsulas
+    const torso = new THREE.Mesh(new THREE.CapsuleGeometry(0.17, 0.26, 3, 12), hoodie);
     torso.position.set(0, 0.86, 0.03);
     torso.scale.set(1.22, 1, 0.82);
     torso.rotation.x = -0.12;
@@ -876,8 +883,9 @@ export function createDeskZone(scene, labelAnchors) {
   const head = new THREE.Group();
   head.position.set(0, 1.34, -0.02);
   {
-    at(sph(0.118, skin, 28, 20), 0, 0, 0, head);
-    const hair = new THREE.Mesh(new THREE.SphereGeometry(0.126, 28, 18, 0, Math.PI * 2, 0, Math.PI * 0.58), hairMat);
+    // la cabeza de Rafa es protagonista: 16×12 en vez de la regla de esferas chicas
+    at(new THREE.Mesh(new THREE.SphereGeometry(0.118, 16, 12), skin), 0, 0, 0, head);
+    const hair = new THREE.Mesh(new THREE.SphereGeometry(0.126, 16, 8, 0, Math.PI * 2, 0, Math.PI * 0.58), hairMat);
     hair.rotation.x = 0.25;
     hair.position.set(0, 0.012, 0.012);
     head.add(hair);
@@ -1018,8 +1026,7 @@ export function createDeskZone(scene, labelAnchors) {
       ctx.fillStyle = 'rgba(255,255,255,0.3)';
       ctx.fillRect(20, 70, 88, 70);
       const bm = new THREE.MeshStandardMaterial({ map: toTexture(c), roughness: 0.6 });
-      const pk = box(w, h, 0.09, [std(col), std(col), std(col), std(col), bm, std(col)].length ? bm : bm);
-      pk.material = [std(col), std(col), std(col), std(col), bm, std(col)];
+      const pk = box(w, h, 0.09, [std(col), std(col), std(col), std(col), bm, std(col)]);
       pk.position.set(bx + w / 2, 0.055 + h / 2, 0.05);
       bx += w + 0.04;
       shelf.add(pk);
@@ -1052,12 +1059,12 @@ export function createDeskZone(scene, labelAnchors) {
     at(box(0.46, 0.08, 0.36, new THREE.MeshStandardMaterial({ map: walnutTex, roughness: 0.4 }), 0.012), 0, 0.04, 0, tt);
     at(cyl(0.16, 0.16, 0.02, std(0xbfc3c9, { metalness: 0.85, roughness: 0.25 }), 48), -0.05, 0.09, 0, tt);
     const art = albumArt();
-    const disc = cyl(0.152, 0.152, 0.006, new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.25, metalness: 0.1 }), 64);
-    disc.material = [
+    const disc = cyl(0.152, 0.152, 0.006, new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.25, metalness: 0.1 }), 32);
+    disc.material = groupByMaterial(disc.geometry, [
       std(0x0e0e10, { roughness: 0.3 }),
       new THREE.MeshStandardMaterial({ map: vinylTexture(art), roughness: 0.22, metalness: 0.15 }),
-      std(0x0e0e10)
-    ];
+      std(0x0e0e10, { roughness: 0.3 })
+    ]);
     disc.position.set(0, 0, 0);
     vinyl.add(disc);
     vinyl.position.set(-0.05, 0.103, 0);
@@ -1094,7 +1101,7 @@ export function createDeskZone(scene, labelAnchors) {
       claw.rotation.set(Math.sin(a) * 0.5, 0, -Math.cos(a) * 0.5);
       eggG.add(claw);
     }
-    const egg = sph(0.08, new THREE.MeshStandardMaterial({ map: dragonEggTexture(), metalness: 0.55, roughness: 0.35 }), 32, 24);
+    const egg = new THREE.Mesh(new THREE.SphereGeometry(0.08, 16, 12), new THREE.MeshStandardMaterial({ map: dragonEggTexture(), metalness: 0.55, roughness: 0.35 }));
     egg.scale.set(1, 1.38, 1);
     egg.position.y = 0.135;
     eggG.add(egg);
@@ -1105,7 +1112,7 @@ export function createDeskZone(scene, labelAnchors) {
     at(cyl(0.012, 0.012, 0.42, metal, 8), 0, 0.21, 0, portal);
     at(cyl(0.06, 0.07, 0.02, metal, 20), 0, 0.01, 0, portal);
     portalDisc = new THREE.Mesh(
-      new THREE.CircleGeometry(0.24, 48),
+      new THREE.CircleGeometry(0.24, 32),
       new THREE.MeshStandardMaterial({ color: 0x000000, emissive: 0xffffff, emissiveMap: portalTexture(), emissiveIntensity: 1.6 })
     );
     portalDisc.position.set(0, 0.62, 0);
@@ -1113,9 +1120,10 @@ export function createDeskZone(scene, labelAnchors) {
     const pring = tor(0.245, 0.018, glow(0x9df24a, 2.4), 10, 48);
     pring.position.set(0, 0.62, 0);
     portal.add(pring);
-    const pLight = new THREE.PointLight(0x8cf24a, 1.2, 2.2, 2);
-    pLight.position.set(0, 0.62, 0.2);
-    portal.add(pLight);
+    const pool = lightPool(0.45, 0x8cf24a, 0.22);
+    pool.rotation.x = -Math.PI / 2;
+    pool.position.set(0, 0.004, 0.05);
+    portal.add(pool);
     portal.position.set(0.3, TOPC, -0.12);
     cred.add(portal);
     const series = new THREE.Group();

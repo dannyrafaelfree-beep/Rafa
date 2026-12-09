@@ -5,7 +5,7 @@ import * as THREE from 'three';
 import { INTERACTIVE_ITEMS } from '../data.js';
 import {
   std, glow, box, cyl, sph, tor, at, tagInteractive, makeCanvas, toTexture, rrect, fitFont, wrapText,
-  basketball, parquetTexture, FONT_TITLE, FONT_TECH, FONT_BODY
+  basketball, parquetTexture, lightPool, boxFaces, FONT_TITLE, FONT_TECH, FONT_BODY
 } from '../kit.js';
 
 const X0 = 24;
@@ -174,7 +174,7 @@ function lionHead() {
   const eyeMat = new THREE.MeshStandardMaterial({ color: 0x1a120a, emissive: 0xffb84a, emissiveIntensity: 0.9, roughness: 0.2 });
   const earIn = mk(0x6e3f16, 0.6, 0.45);
   for (const s of [-1, 1]) {
-    const eye = new THREE.Mesh(new THREE.SphereGeometry(0.034, 14, 10), eyeMat);
+    const eye = new THREE.Mesh(new THREE.SphereGeometry(0.034, 8, 6), eyeMat);
     eye.scale.set(1.45, 0.75, 0.6);
     eye.position.set(s * 0.105, 0.07, 0.3);
     eye.rotation.z = s * -0.3;
@@ -183,12 +183,12 @@ function lionHead() {
     brow.position.set(s * 0.1, 0.135, 0.29);
     brow.rotation.z = s * -0.32;
     g.add(brow);
-    const ear = new THREE.Mesh(new THREE.SphereGeometry(0.085, 14, 10, 0, Math.PI * 2, 0, Math.PI / 2), faceMat);
+    const ear = new THREE.Mesh(new THREE.SphereGeometry(0.085, 8, 4, 0, Math.PI * 2, 0, Math.PI / 2), faceMat);
     ear.scale.set(1, 0.9, 0.5);
     ear.position.set(s * 0.23, 0.25, 0.04);
     ear.rotation.z = s * -0.5;
     g.add(ear);
-    const earI = new THREE.Mesh(new THREE.CircleGeometry(0.05, 16), earIn);
+    const earI = new THREE.Mesh(new THREE.CircleGeometry(0.05, 10), earIn);
     earI.position.set(s * 0.24, 0.27, 0.08);
     earI.rotation.z = s * -0.5;
     g.add(earI);
@@ -201,7 +201,7 @@ function lionHead() {
   return g;
 }
 
-export function createSkillsZone(scene, labelAnchors, { mobile = false } = {}) {
+export function createSkillsZone(scene, labelAnchors) {
   const zone = new THREE.Group();
   zone.position.x = X0;
   scene.add(zone);
@@ -247,6 +247,7 @@ export function createSkillsZone(scene, labelAnchors, { mobile = false } = {}) {
   core.position.set(0, 0, -1.75);
   zone.add(core);
   tagInteractive(core, 'skills_core');
+  // el foco del león es una de las 3 luces reales de la escena
   const spot = new THREE.SpotLight(0xffd59a, 18, 9, 0.42, 0.55, 1.6);
   spot.position.set(0, 4.7, 0.6);
   spot.target.position.set(0, 1.6, -1.75);
@@ -296,6 +297,8 @@ export function createSkillsZone(scene, labelAnchors, { mobile = false } = {}) {
   const music = new THREE.Group();
   const eq = { mesh: null, cols: 9, rows: 12 };
   const rainDrops = [];
+  let dropMesh;
+  const dummy = new THREE.Object3D();
   {
     const walnut = new THREE.MeshStandardMaterial({ map: toTexture(parquetTexture({ base: '#6F4A30', rows: 3, size: 256, seed: 41 })), roughness: 0.45 });
     for (const s of [-1, 1]) {
@@ -318,7 +321,7 @@ export function createSkillsZone(scene, labelAnchors, { mobile = false } = {}) {
     }
     // ecualizador
     at(box(0.62, 1.1, 0.12, std(0x111318, { roughness: 0.35 }), 0.02), 0, 0.85, -0.05, music);
-    const segGeo = new THREE.BoxGeometry(0.05, 0.062, 0.02);
+    const segGeo = boxFaces(0.05, 0.062, 0.02, [4]); // solo el frente de cada luz del ecualizador
     const segMat = new THREE.MeshBasicMaterial({ toneMapped: false });
     const inst = new THREE.InstancedMesh(segGeo, segMat, eq.cols * eq.rows);
     const m = new THREE.Matrix4();
@@ -343,15 +346,11 @@ export function createSkillsZone(scene, labelAnchors, { mobile = false } = {}) {
     at(box(0.025, s, 0.025, neon), s / 2, 0, 0, win);
     at(box(s, 0.016, 0.016, neon), 0, 0, 0, win);
     at(box(0.016, s, 0.016, neon), 0, 0, 0, win);
-    const dropMat = glow(0xcfe6ff, 2.0);
-    for (let i = 0; i < 14; i++) {
-      const d = box(0.008, 0.07, 0.008, dropMat);
-      d.userData.noShadow = true;
-      d.userData.x = -0.33 + ((i * 0.53) % 0.66);
-      d.userData.ph = (i * 0.37) % 1;
-      win.add(d);
-      rainDrops.push(d);
-    }
+    dropMesh = new THREE.InstancedMesh(new THREE.BoxGeometry(0.008, 0.07, 0.008), glow(0xcfe6ff, 2.0), 14);
+    dropMesh.userData.noShadow = true;
+    dropMesh.frustumCulled = false;
+    for (let i = 0; i < 14; i++) rainDrops.push({ x: -0.33 + ((i * 0.53) % 0.66), ph: (i * 0.37) % 1 });
+    win.add(dropMesh);
     win.position.set(0, 2.2, -0.15);
     music.add(win);
     // letrero
@@ -367,9 +366,11 @@ export function createSkillsZone(scene, labelAnchors, { mobile = false } = {}) {
     );
     sign.position.set(0, 1.66, -0.1);
     music.add(sign);
-    const ml = new THREE.PointLight(0x8cc8ff, 1.2, 2.5, 2);
-    ml.position.set(0, 2.0, 0.4);
-    music.add(ml);
+    // resplandor azul de la ventana de neón sobre el piso (antes una luz puntual)
+    const pool = lightPool(1.0, 0x8cc8ff, 0.22);
+    pool.rotation.x = -Math.PI / 2;
+    pool.position.set(0, 0.004, 0.45);
+    music.add(pool);
   }
   music.position.set(2.85, 0, -2.45);
   zone.add(music);
@@ -417,11 +418,14 @@ export function createSkillsZone(scene, labelAnchors, { mobile = false } = {}) {
         }
         e.instanceColor.needsUpdate = true;
       }
-      rainDrops.forEach((d) => {
-        const p = (t * 0.6 + d.userData.ph) % 1;
-        d.position.set(d.userData.x, 0.33 - p * 0.66, 0.01);
-        d.scale.y = p < 0.9 ? 1 : 0.2;
+      rainDrops.forEach((d, i) => {
+        const p = (t * 0.6 + d.ph) % 1;
+        dummy.position.set(d.x, 0.33 - p * 0.66, 0.01);
+        dummy.scale.set(1, p < 0.9 ? 1 : 0.2, 1);
+        dummy.updateMatrix();
+        dropMesh.setMatrixAt(i, dummy.matrix);
       });
+      dropMesh.instanceMatrix.needsUpdate = true;
     }
   };
 }
