@@ -1,325 +1,521 @@
+// Arranque: render, luces de ambiente, carga por pasos, cámara sobre un riel
+// horizontal, etiquetas, ficha de cada objeto, lluvia y música.
 import * as THREE from 'three';
-import { ZONES, OVERVIEW_CAMERA, INTERACTIVE_ITEMS } from './data.js';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { ZONES, OVERVIEW_CAMERA, INTERACTIVE_ITEMS, PROFILE } from './data.js';
 import { audioEngine } from './audio.js';
-import { createSpaceEnvironment } from './zones/spaceEnv.js';
+import { enableShadows } from './kit.js';
+import { createWorld } from './zones/stadium.js';
 import { createDeskZone } from './zones/deskZone.js';
 import { createTrophyZone } from './zones/trophyZone.js';
 import { createSkillsZone } from './zones/skillsZone.js';
 import { createStudiesZone } from './zones/studiesZone.js';
 
-// DOM Elements
-const canvas = document.getElementById('space-office-canvas');
-const loaderScreen = document.getElementById('loader-screen');
-const labelsContainer = document.getElementById('floating-labels');
-const inspectorCard = document.getElementById('inspector-card');
-const inspectorClose = document.getElementById('inspector-close');
-const inspectorBadge = document.getElementById('inspector-badge');
-const inspectorTitle = document.getElementById('inspector-title');
-const inspectorDesc = document.getElementById('inspector-desc');
-const inspectorStats = document.getElementById('inspector-stats');
-const railProgress = document.getElementById('rail-progress');
-const zoneButtons = document.querySelectorAll('.zone-btn');
-const btnRain = document.getElementById('btn-rain');
-const btnMusic = document.getElementById('btn-music');
-const btnOverview = document.getElementById('btn-overview');
+const $ = (id) => document.getElementById(id);
+const mobile = window.matchMedia('(pointer: coarse)').matches || window.innerWidth < 760;
+const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-// Scene & Renderer
-const scene = new THREE.Scene();
-scene.background = new THREE.Color(0x0b1630);
-scene.fog = new THREE.FogExp2(0x0b1630, 0.009);
+// ---------- Textos desde data.js ----------
+$('intro-kicker').textContent = `${PROFILE.brand} · Marca personal`;
+$('intro-name').textContent = PROFILE.name;
+$('intro-role').textContent = PROFILE.role;
+$('intro-text').textContent = PROFILE.intro;
+$('intro-tags').innerHTML = '';
+PROFILE.tags.forEach((t) => {
+  const li = document.createElement('li');
+  li.textContent = t;
+  $('intro-tags').append(li);
+});
+$('brand-name').textContent = PROFILE.name;
+$('brand-sub').textContent = PROFILE.brand;
+const ITEM_IDS = Object.keys(INTERACTIVE_ITEMS);
+$('stat-total').textContent = String(ITEM_IDS.length);
 
-const camera = new THREE.PerspectiveCamera(52, window.innerWidth / window.innerHeight, 0.1, 180);
-camera.position.set(0, 2.35, 7.4);
-
+// ---------- Render ----------
+const canvas = $('scene');
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, mobile ? 1.5 : 1.75));
 renderer.setSize(window.innerWidth, window.innerHeight);
-renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
-renderer.toneMapping = THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure = 1.32;
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+renderer.toneMapping = THREE.NeutralToneMapping;
+renderer.toneMappingExposure = 1.0;
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 
-// Lighting (Bright studio + stadium floodlights so every 3D detail is visible)
-const hemiLight = new THREE.HemisphereLight(0xdbeafe, 0x1e293b, 1.35);
-scene.add(hemiLight);
+const scene = new THREE.Scene();
+scene.fog = new THREE.Fog(0x34456a, 34, 150);
+const camera = new THREE.PerspectiveCamera(50, window.innerWidth / window.innerHeight, 0.1, 400);
+camera.position.set(0, 2.4, 7.45);
 
-const ambientLight = new THREE.AmbientLight(0xcbd5e1, 1.0);
-scene.add(ambientLight);
+let composer = null;
+let bloom = null;
+if (!mobile) {
+  composer = new EffectComposer(renderer);
+  composer.addPass(new RenderPass(scene, camera));
+  bloom = new UnrealBloomPass(new THREE.Vector2(window.innerWidth, window.innerHeight), 0.42, 0.55, 0.9);
+  composer.addPass(bloom);
+  composer.addPass(new OutputPass());
+}
 
-const dirLight = new THREE.DirectionalLight(0xf8fafc, 1.85);
-dirLight.position.set(12, 16, 14);
-scene.add(dirLight);
+// ---------- Interfaz ----------
+const ui = (() => {
+  const panel = $('panel');
+  const found = new Set();
+  const toastEl = $('toast');
+  let toastTimer = null;
+  let closeTimer = null;
+  const api = {
+    found,
+    show(itemId) {
+      const d = INTERACTIVE_ITEMS[itemId];
+      if (!d) return;
+      $('panel-badge').textContent = d.badge;
+      $('panel-title').textContent = d.title;
+      $('panel-body').textContent = d.desc;
+      const ul = $('panel-stats');
+      ul.innerHTML = '';
+      d.stats.forEach((s) => {
+        const li = document.createElement('li');
+        const i = s.indexOf(':');
+        if (i > 0 && i < 40) {
+          const b = document.createElement('b');
+          b.textContent = s.slice(0, i + 1);
+          li.append(b, document.createTextNode(s.slice(i + 1)));
+        } else li.textContent = s;
+        ul.append(li);
+      });
+      panel.classList.remove('closed', 'flash');
+      void panel.offsetWidth;
+      panel.classList.add('flash');
+      if (!found.has(itemId)) {
+        found.add(itemId);
+        const v = $('stat-found');
+        v.textContent = String(found.size);
+        const wrap = v.parentElement;
+        wrap.classList.remove('bump');
+        void wrap.offsetWidth;
+        wrap.classList.add('bump');
+        labels.forEach((l) => l.anchor.itemId === itemId && l.el.classList.add('seen'));
+        if (found.size === ITEM_IDS.length) api.toast('¡Descubriste todo el estudio! 🏆');
+      }
+      clearTimeout(closeTimer);
+      if (window.innerWidth <= 760) closeTimer = setTimeout(api.close, 9000);
+    },
+    close() {
+      panel.classList.add('closed');
+    },
+    toast(text) {
+      toastEl.textContent = text;
+      toastEl.classList.add('show');
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => toastEl.classList.remove('show'), 3200);
+    }
+  };
+  $('panel-close').addEventListener('click', api.close);
+  return api;
+})();
 
-// Zone Accent Point Lights
-const zoneLights = [
-  { x: 0, color: 0x52e5ff },
-  { x: 12, color: 0xfbbf24 },
-  { x: 24, color: 0xa855f7 },
-  { x: 36, color: 0x34d399 }
-];
-zoneLights.forEach((zl) => {
-  const pl = new THREE.PointLight(zl.color, 3.2, 14);
-  pl.position.set(zl.x, 3.8, 2.2);
-  scene.add(pl);
+// dock
+const dockButtons = ZONES.map((z, i) => {
+  const b = document.createElement('button');
+  b.className = 'dock-btn';
+  b.innerHTML = `<span class="num">0${i + 1}</span><span class="name"></span>`;
+  b.querySelector('.name').textContent = z.name;
+  b.addEventListener('click', () => goToZone(i));
+  $('dock-items').append(b);
+  return b;
 });
 
-// Build 3D World & Zones
+// ---------- Carga por pasos ----------
+const loadBar = $('load-bar');
+const btnEnter = $('btn-enter');
+const intro = $('intro');
+const setLoad = (p) => (loadBar.style.width = `${Math.round(p * 100)}%`);
+const frame = () => new Promise((r) => setTimeout(r, 16));
+
+async function loadFonts() {
+  const specs = ['800 40px Sora', '700 40px Sora', '600 20px Inter', '500 20px Inter', '700 20px "Space Grotesk"', '800 20px Orbitron', '700 20px Orbitron'];
+  try {
+    await Promise.race([Promise.all(specs.map((f) => document.fonts.load(f))), new Promise((r) => setTimeout(r, 3000))]);
+  } catch {
+    /* si las fuentes fallan, seguimos con las del sistema */
+  }
+}
+
+let ready = false;
+let world;
+let desk;
+let trophies;
+let skills;
+let studies;
 const labelAnchors = [];
-const spaceEnv = createSpaceEnvironment(scene);
-const deskZone = createDeskZone(scene, labelAnchors);
-const trophyZone = createTrophyZone(scene, labelAnchors);
-const skillsZone = createSkillsZone(scene, labelAnchors);
-const studiesZone = createStudiesZone(scene, labelAnchors);
+const labels = [];
+const interactive = [];
 
-// Create Floating 3D HTML Labels
-const labelElements = labelAnchors.map((anchor) => {
-  const el = document.createElement('button');
-  el.className = 'label-3d';
-  el.textContent = anchor.text;
-  el.addEventListener('click', (e) => {
-    e.stopPropagation();
-    openInspector(anchor.itemId);
+async function boot() {
+  setLoad(0.05);
+  await loadFonts();
+  setLoad(0.2);
+  await frame();
+  const pmrem = new THREE.PMREMGenerator(renderer);
+  scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+  scene.environmentIntensity = 0.42;
+  world = createWorld(scene, { mobile });
+  setLoad(0.4);
+  await frame();
+  desk = createDeskZone(scene, labelAnchors);
+  setLoad(0.55);
+  await frame();
+  trophies = createTrophyZone(scene, labelAnchors);
+  setLoad(0.68);
+  await frame();
+  skills = createSkillsZone(scene, labelAnchors, { mobile });
+  setLoad(0.8);
+  await frame();
+  studies = createStudiesZone(scene, labelAnchors, { mobile });
+  setLoad(0.88);
+  await frame();
+  [world.group, desk.group, trophies.group, skills.group, studies.group].forEach((g) => enableShadows(g));
+  scene.traverse((o) => {
+    if (o.isMesh && o.userData.itemId) interactive.push(o);
   });
-  labelsContainer.appendChild(el);
-  return { anchor, el };
-});
+  buildLabels();
+  applyHash();
+  layout();
+  renderer.compile(scene, camera);
+  setLoad(1);
+  await frame();
+  ready = true;
+  btnEnter.disabled = false;
+  btnEnter.querySelector('.btn-label').textContent = 'Entrar al estudio';
+  document.body.classList.add('ready');
+}
 
-// Camera Rail State
-let targetRailX = 0;
-let currentRailX = 0;
+// ---------- Etiquetas ----------
+function buildLabels() {
+  labelAnchors.forEach((anchor) => {
+    const d = INTERACTIVE_ITEMS[anchor.itemId];
+    if (!d) return;
+    const el = document.createElement('button');
+    el.className = 'label3d';
+    el.textContent = d.label || d.title;
+    el.addEventListener('click', (e) => {
+      e.stopPropagation();
+      openItem(anchor.itemId);
+    });
+    el.addEventListener('pointerenter', () => setHover(anchor.itemId));
+    el.addEventListener('pointerleave', () => setHover(null));
+    $('labels').append(el);
+    labels.push({ anchor, el });
+  });
+}
+
+const tmpV = new THREE.Vector3();
+function updateLabels() {
+  const w = window.innerWidth;
+  const h = window.innerHeight;
+  const reach = mobile ? 3.4 : 6.2;
+  labels.forEach(({ anchor, el }) => {
+    tmpV.copy(anchor.pos).project(camera);
+    const x = (tmpV.x * 0.5 + 0.5) * w;
+    const y = (-tmpV.y * 0.5 + 0.5) * h;
+    const show =
+      entered && !isOverview && tmpV.z < 1 && Math.abs(anchor.pos.x - railX) < reach && x > -40 && x < w + 40 && y > 120 && y < h - 100;
+    el.classList.toggle('show', show);
+    if (show) {
+      const half = (el.offsetWidth || 120) / 2 + 8;
+      const cx = Math.min(Math.max(x, half), w - half);
+      el.style.transform = `translate(${cx}px, ${y}px) translate(-50%, -100%)${hoverId === anchor.itemId ? ' scale(1.06)' : ''}`;
+    }
+    el.classList.toggle('hot', hoverId === anchor.itemId);
+  });
+}
+
+// ---------- Cámara sobre el riel ----------
+const RAIL_MIN = -3.0;
+const RAIL_MAX = 39.2;
+let railX = 0;
+let targetX = 0;
 let isOverview = false;
-const lookTarget = new THREE.Vector3(0, 1.35, 0);
-const currentLook = new THREE.Vector3(0, 1.35, 0);
-const minRailX = -1.5;
-const maxRailX = 37.5;
-
-// Mouse Parallax
+let entered = false;
+let zoneIdx = 0;
+const cam = { dist: 5.6, height: 2.2, lookY: 1.35, fov: 50 };
+const camPos = new THREE.Vector3(0, 2.4, 7.45);
+const lookAt = new THREE.Vector3(0, 1.42, 0);
+const desiredPos = new THREE.Vector3();
+const desiredLook = new THREE.Vector3();
 let mouseX = 0;
 let mouseY = 0;
 
-function setActiveZoneButton(railX) {
-  let closestIdx = 0;
-  let minDist = Infinity;
-  ZONES.forEach((z, idx) => {
-    const d = Math.abs(railX - z.camX);
-    if (d < minDist) {
-      minDist = d;
-      closestIdx = idx;
+function layout() {
+  const w = window.innerWidth;
+  const h = window.innerHeight;
+  const aspect = w / h;
+  camera.aspect = aspect;
+  if (aspect >= 1.25) Object.assign(cam, { dist: 5.6, height: 2.2, lookY: 1.35, fov: 50 });
+  else if (aspect >= 0.85) Object.assign(cam, { dist: 6.8, height: 2.35, lookY: 1.4, fov: 54 });
+  else Object.assign(cam, { dist: 7.6, height: 2.55, lookY: 1.3, fov: 62 });
+  camera.fov = cam.fov;
+  camera.updateProjectionMatrix();
+  renderer.setSize(w, h);
+  if (composer) {
+    composer.setSize(w, h);
+    bloom.setSize(w, h);
+  }
+}
+window.addEventListener('resize', layout);
+
+function nearestZone(x) {
+  let best = 0;
+  ZONES.forEach((z, i) => {
+    if (Math.abs(z.camX - x) < Math.abs(ZONES[best].camX - x)) best = i;
+  });
+  return best;
+}
+
+function setZoneCard(i) {
+  const card = $('zone-card');
+  card.classList.add('swap');
+  setTimeout(() => {
+    $('zone-num').textContent = String(i + 1).padStart(2, '0');
+    $('zone-title').textContent = ZONES[i].name;
+    $('zone-sub').textContent = ZONES[i].subtitle || '';
+    card.classList.remove('swap');
+  }, 180);
+  dockButtons.forEach((b, k) => b.classList.toggle('active', k === i && !isOverview));
+  if (entered) history.replaceState(null, '', `#zona-${i + 1}`);
+}
+
+function goToZone(i) {
+  i = THREE.MathUtils.clamp(i, 0, ZONES.length - 1);
+  setOverview(false);
+  targetX = ZONES[i].camX;
+}
+
+function setOverview(on) {
+  isOverview = on;
+  $('btn-overview').classList.toggle('on', on);
+  $('btn-overview').setAttribute('aria-pressed', String(on));
+  dockButtons.forEach((b, k) => b.classList.toggle('active', k === zoneIdx && !on));
+}
+
+function applyHash() {
+  const m = location.hash.match(/zona-(\d)/);
+  if (m) {
+    const i = THREE.MathUtils.clamp(Number(m[1]) - 1, 0, ZONES.length - 1);
+    targetX = railX = ZONES[i].camX;
+    zoneIdx = i;
+  }
+  setZoneCard(zoneIdx);
+}
+
+function moveBy(dx) {
+  setOverview(false);
+  targetX = THREE.MathUtils.clamp(targetX + dx, RAIL_MIN, RAIL_MAX);
+}
+
+$('btn-prev').addEventListener('click', () => goToZone(nearestZone(targetX) - 1));
+$('btn-next').addEventListener('click', () => goToZone(nearestZone(targetX) + 1));
+$('btn-overview').addEventListener('click', () => setOverview(!isOverview));
+
+// ---------- Lluvia y música ----------
+let rainOn = true;
+let musicOn = false;
+function setRain(on) {
+  rainOn = on;
+  world.setRain(on);
+  if (audioEngine.rainActive !== on) audioEngine.toggleRain();
+  $('btn-rain').classList.toggle('on', on);
+  $('btn-rain').setAttribute('aria-pressed', String(on));
+}
+function setMusic(on) {
+  musicOn = on;
+  if (audioEngine.musicActive !== on) audioEngine.toggleMusic();
+  desk.setMusic(on);
+  skills.setMusic(on);
+  $('btn-music').classList.toggle('on', on);
+  $('btn-music').setAttribute('aria-pressed', String(on));
+  if (on) ui.toast('♪ Lolabúm - Ventana · ambiente con lluvia');
+}
+$('btn-rain').addEventListener('click', () => setRain(!rainOn));
+$('btn-music').addEventListener('click', () => setMusic(!musicOn));
+
+// ---------- Entrada ----------
+btnEnter.addEventListener('click', () => {
+  if (btnEnter.disabled) return;
+  intro.classList.add('gone');
+  entered = true;
+  setZoneCard(zoneIdx);
+  // la lluvia suena al entrar (se puede apagar arriba)
+  if (rainOn && !audioEngine.rainActive) audioEngine.toggleRain();
+});
+
+// ---------- Interacción: arrastrar, rueda, teclado, clic ----------
+const raycaster = new THREE.Raycaster();
+const ndc = new THREE.Vector2();
+let dragging = false;
+let dragStartX = 0;
+let lastX = 0;
+let moved = 0;
+let hoverId = null;
+let pendingHover = null;
+
+function pick(clientX, clientY) {
+  ndc.set((clientX / window.innerWidth) * 2 - 1, -(clientY / window.innerHeight) * 2 + 1);
+  raycaster.setFromCamera(ndc, camera);
+  const hit = raycaster.intersectObjects(interactive, false)[0];
+  return hit ? hit.object : null;
+}
+
+function setHover(id) {
+  hoverId = id;
+  canvas.classList.toggle('hovering', !!id);
+}
+
+canvas.addEventListener('pointerdown', (e) => {
+  dragging = true;
+  dragStartX = lastX = e.clientX;
+  moved = 0;
+  canvas.setPointerCapture(e.pointerId);
+});
+canvas.addEventListener('pointermove', (e) => {
+  mouseX = (e.clientX / window.innerWidth) * 2 - 1;
+  mouseY = -(e.clientY / window.innerHeight) * 2 + 1;
+  if (dragging) {
+    const dx = e.clientX - lastX;
+    lastX = e.clientX;
+    moved += Math.abs(dx);
+    if (moved > 6) {
+      canvas.classList.add('dragging');
+      moveBy(-dx * (mobile ? 0.03 : 0.022));
     }
-  });
-  zoneButtons.forEach((btn, idx) => {
-    btn.classList.toggle('active', !isOverview && idx === closestIdx);
-  });
-  const pct = Math.max(0, Math.min(100, (railX / 36) * 100));
-  railProgress.style.width = `${pct}%`;
+  } else if (e.pointerType === 'mouse') {
+    pendingHover = [e.clientX, e.clientY];
+  }
+});
+function endDrag(e) {
+  if (!dragging) return;
+  dragging = false;
+  canvas.classList.remove('dragging');
+  if (moved < 8 && entered) {
+    const obj = pick(e.clientX, e.clientY);
+    if (obj) openItem(obj.userData.itemId, obj);
+  }
 }
-
-function goToZone(idx) {
-  isOverview = false;
-  btnOverview.classList.remove('active');
-  targetRailX = ZONES[idx].camX;
-}
-
-// Inspector Modal Logic
-function openInspector(itemId) {
-  const data = INTERACTIVE_ITEMS[itemId];
-  if (!data) return;
-
-  inspectorBadge.textContent = data.badge;
-  inspectorTitle.textContent = data.title;
-  inspectorDesc.textContent = data.desc;
-  inspectorStats.innerHTML = data.stats.map((s) => `<li>${s}</li>`).join('');
-  inspectorCard.classList.remove('hidden');
-}
-
-inspectorClose.addEventListener('click', () => {
-  inspectorCard.classList.add('hidden');
+canvas.addEventListener('pointerup', endDrag);
+canvas.addEventListener('pointercancel', () => {
+  dragging = false;
+  canvas.classList.remove('dragging');
 });
 
-// Zone Buttons
-zoneButtons.forEach((btn) => {
-  btn.addEventListener('click', () => {
-    const idx = Number(btn.dataset.zone);
-    goToZone(idx);
-  });
-});
-
-// Overview Button
-btnOverview.addEventListener('click', () => {
-  isOverview = !isOverview;
-  btnOverview.classList.toggle('active', isOverview);
-});
-
-// Rain & Music Toggles
-btnRain.addEventListener('click', () => {
-  const active = audioEngine.toggleRain();
-  spaceEnv.rainParticles.visible = active;
-  btnRain.classList.toggle('active', active);
-  btnRain.querySelector('.btn-label').textContent = active ? 'Lluvia: ON' : 'Lluvia: OFF';
-});
-
-btnMusic.addEventListener('click', () => {
-  const active = audioEngine.toggleMusic();
-  btnMusic.classList.toggle('active', active);
-  btnMusic.querySelector('.btn-label').textContent = active ? 'Lolabúm: ON' : 'Lolabúm: OFF';
-});
-
-// Horizontal Scroll via Wheel
 window.addEventListener(
   'wheel',
   (e) => {
-    if (isOverview) {
-      isOverview = false;
-      btnOverview.classList.remove('active');
-    }
-    const delta = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY;
-    targetRailX = Math.max(minRailX, Math.min(maxRailX, targetRailX + delta * 0.015));
+    if (!entered || e.target.closest('.panel')) return;
+    const d = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY;
+    moveBy(d * 0.012);
   },
   { passive: true }
 );
 
-// Keyboard Navigation
 window.addEventListener('keydown', (e) => {
-  if (e.key === 'ArrowRight' || e.key === 'd' || e.key === 'D') {
-    isOverview = false;
-    btnOverview.classList.remove('active');
-    targetRailX = Math.min(maxRailX, targetRailX + 3.0);
-  } else if (e.key === 'ArrowLeft' || e.key === 'a' || e.key === 'A') {
-    isOverview = false;
-    btnOverview.classList.remove('active');
-    targetRailX = Math.max(minRailX, targetRailX - 3.0);
-  } else if (e.key === 'Escape') {
-    inspectorCard.classList.add('hidden');
+  if (!entered) {
+    if ((e.key === 'Enter' || e.key === ' ') && !btnEnter.disabled) btnEnter.click();
+    return;
   }
+  if (e.key === 'ArrowRight' || e.key === 'd' || e.key === 'D') moveBy(3);
+  else if (e.key === 'ArrowLeft' || e.key === 'a' || e.key === 'A') moveBy(-3);
+  else if (/^[1-4]$/.test(e.key)) goToZone(Number(e.key) - 1);
+  else if (e.key === 'Escape') ui.close();
 });
 
-// Pointer Drag + Raycasting Click
-const raycaster = new THREE.Raycaster();
-const pointer = new THREE.Vector2();
-let isDragging = false;
-let dragStartX = 0;
-let dragMoved = 0;
-
-canvas.addEventListener('pointerdown', (e) => {
-  isDragging = true;
-  dragStartX = e.clientX;
-  dragMoved = 0;
-});
-
-window.addEventListener('pointermove', (e) => {
-  mouseX = (e.clientX / window.innerWidth) * 2 - 1;
-  mouseY = -(e.clientY / window.innerHeight) * 2 + 1;
-
-  if (isDragging) {
-    const dx = e.clientX - dragStartX;
-    dragStartX = e.clientX;
-    dragMoved += Math.abs(dx);
-    if (dragMoved > 4) {
-      if (isOverview) {
-        isOverview = false;
-        btnOverview.classList.remove('active');
-      }
-      targetRailX = Math.max(minRailX, Math.min(maxRailX, targetRailX - dx * 0.022));
-    }
-  } else {
-    // Hover check
-    pointer.x = mouseX;
-    pointer.y = mouseY;
-    raycaster.setFromCamera(pointer, camera);
-    const hits = raycaster.intersectObjects(scene.children, true);
-    const hitItem = hits.find((h) => h.object.userData && h.object.userData.itemId);
-    canvas.style.cursor = hitItem ? 'pointer' : 'grab';
+// ---------- Abrir un objeto: ficha + pequeño salto ----------
+const pops = [];
+function rootOf(obj, id) {
+  let o = obj;
+  while (o.parent && o.parent.userData.itemId === id) o = o.parent;
+  return o;
+}
+function openItem(id, obj = null) {
+  ui.show(id);
+  const target = obj ? rootOf(obj, id) : interactive.find((m) => m.userData.itemId === id);
+  const root = target ? rootOf(target, id) : null;
+  if (root && !pops.some((p) => p.root === root)) {
+    pops.push({ root, base: root.scale.clone(), t0: performance.now() });
   }
-});
-
-window.addEventListener('pointerup', (e) => {
-  if (isDragging && dragMoved < 6) {
-    pointer.x = (e.clientX / window.innerWidth) * 2 - 1;
-    pointer.y = -(e.clientY / window.innerHeight) * 2 + 1;
-    raycaster.setFromCamera(pointer, camera);
-    const hits = raycaster.intersectObjects(scene.children, true);
-    const hitItem = hits.find((h) => h.object.userData && h.object.userData.itemId);
-    if (hitItem) {
-      openInspector(hitItem.object.userData.itemId);
-    }
+  // si el objeto está lejos, acercar la cámara a su zona
+  const anchor = labelAnchors.find((a) => a.itemId === id);
+  if (anchor && (isOverview || Math.abs(anchor.pos.x - railX) > 4.5)) {
+    setOverview(false);
+    targetX = THREE.MathUtils.clamp(anchor.pos.x, RAIL_MIN, RAIL_MAX);
   }
-  isDragging = false;
-});
+}
 
-// Resize Handler
-window.addEventListener('resize', () => {
-  camera.aspect = window.innerWidth / window.innerHeight;
-  camera.updateProjectionMatrix();
-  renderer.setSize(window.innerWidth, window.innerHeight);
-});
-
-// Animation Loop
+// ---------- Bucle ----------
 const clock = new THREE.Clock();
-const tempV = new THREE.Vector3();
-
-function updateFloatingLabels() {
-  const w = window.innerWidth;
-  const h = window.innerHeight;
-
-  labelElements.forEach(({ anchor, el }) => {
-    tempV.copy(anchor.pos);
-    tempV.project(camera);
-
-    const isBehind = tempV.z > 1;
-    const x = (tempV.x * 0.5 + 0.5) * w;
-    const y = (-tempV.y * 0.5 + 0.5) * h;
-
-    const inBounds = !isBehind && x > 40 && x < w - 40 && y > 65 && y < h - 90;
-    if (inBounds) {
-      el.style.opacity = '1';
-      el.style.pointerEvents = 'auto';
-      el.style.left = `${x}px`;
-      el.style.top = `${y}px`;
-    } else {
-      el.style.opacity = '0';
-      el.style.pointerEvents = 'none';
-    }
-  });
-}
-
-function animate() {
-  requestAnimationFrame(animate);
+function tick() {
   const dt = Math.min(clock.getDelta(), 0.05);
-  const t = clock.getElapsedTime();
+  const t = clock.elapsedTime;
+  if (!ready) return;
 
-  // Smooth Camera Rail
-  currentRailX += (targetRailX - currentRailX) * 0.08;
+  railX += (targetX - railX) * (1 - Math.pow(0.0015, dt));
+  const z = nearestZone(railX);
+  if (z !== zoneIdx) {
+    zoneIdx = z;
+    setZoneCard(z);
+  }
+  const pct = (railX - RAIL_MIN) / (RAIL_MAX - RAIL_MIN);
+  $('dock-progress').style.width = `${(pct * 100).toFixed(1)}%`;
 
+  const par = reducedMotion ? 0 : 1;
   if (isOverview) {
-    camera.position.lerp(
-      new THREE.Vector3(OVERVIEW_CAMERA.camX + mouseX * 1.2, OVERVIEW_CAMERA.camY + mouseY * 0.6, OVERVIEW_CAMERA.camZ),
-      0.06
-    );
-    lookTarget.set(OVERVIEW_CAMERA.lookX, OVERVIEW_CAMERA.lookY, OVERVIEW_CAMERA.lookZ);
+    desiredPos.set(OVERVIEW_CAMERA.camX + mouseX * 1.2 * par, OVERVIEW_CAMERA.camY + mouseY * 0.5 * par, OVERVIEW_CAMERA.camZ);
+    desiredLook.set(OVERVIEW_CAMERA.lookX, OVERVIEW_CAMERA.lookY, OVERVIEW_CAMERA.lookZ);
   } else {
-    const desiredCamX = currentRailX + mouseX * 0.35;
-    const desiredCamY = 2.38 + mouseY * 0.18;
-    const desiredCamZ = 7.45;
-    camera.position.lerp(new THREE.Vector3(desiredCamX, desiredCamY, desiredCamZ), 0.12);
-    lookTarget.set(currentRailX + mouseX * 0.15, 1.42 + mouseY * 0.08, 0);
+    desiredPos.set(railX + mouseX * 0.3 * par, cam.height + mouseY * 0.14 * par, cam.dist);
+    desiredLook.set(railX + mouseX * 0.12 * par, cam.lookY + mouseY * 0.06 * par, -1.2);
+  }
+  const k = 1 - Math.pow(0.002, dt);
+  camPos.lerp(desiredPos, k);
+  lookAt.lerp(desiredLook, k);
+  camera.position.copy(camPos);
+  camera.lookAt(lookAt);
+
+  world.update(t, dt, railX);
+  world.setCutaway(camera.position.y > 4.4);
+  desk.update(t, dt);
+  trophies.update(t, dt);
+  skills.update(t, dt);
+  studies.update(t, dt);
+
+  // salto al abrir un objeto
+  const now = performance.now();
+  for (let i = pops.length - 1; i >= 0; i--) {
+    const p = pops[i];
+    const q = (now - p.t0) / 420;
+    if (q >= 1) {
+      p.root.scale.copy(p.base);
+      pops.splice(i, 1);
+    } else p.root.scale.copy(p.base).multiplyScalar(1 + Math.sin(q * Math.PI) * 0.05);
   }
 
-  currentLook.lerp(lookTarget, 0.1);
-  camera.lookAt(currentLook);
-  setActiveZoneButton(currentRailX);
+  if (pendingHover && !dragging) {
+    const obj = pick(pendingHover[0], pendingHover[1]);
+    pendingHover = null;
+    setHover(obj ? obj.userData.itemId : null);
+  }
+  updateLabels();
 
-  // Update 3D Zones
-  spaceEnv.update(t, dt);
-  deskZone.update(t);
-  trophyZone.update(t);
-  skillsZone.update(t);
-  studiesZone.update(t);
-
-  updateFloatingLabels();
-  renderer.render(scene, camera);
+  if (composer) composer.render();
+  else renderer.render(scene, camera);
 }
+renderer.setAnimationLoop(tick);
 
-// Hide loader & start
-setTimeout(() => {
-  loaderScreen.classList.add('fade-out');
-}, 450);
-
-animate();
+boot().catch((err) => {
+  console.error(err);
+  btnEnter.querySelector('.btn-label').textContent = 'No se pudo cargar: recarga la página';
+});

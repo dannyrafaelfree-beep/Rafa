@@ -4,7 +4,7 @@ Lee esto antes de tocar el proyecto. Antigravity, Claude, Cursor y Codex leen es
 
 ## Qué es
 
-Estudio Estadio 3D, la marca personal de Rafa (programación, básquet como capitán tricampeón, videojuegos y la meta de su carrera) en una estación espacial con 4 zonas: Estación Dev, Vitrina & Trofeos, Núcleo León y Estudios & Meta.
+Estudio Estadio 3D, la marca personal de Rafa: su estudio con vista a una cancha de básquet bajo la lluvia, con 4 zonas: Estación Dev (programación, PC gamer, Monster, LEGO y Lolabúm - Ventana), Vitrina & Trofeos (capitán tricampeón y gamer), Núcleo León (sus habilidades) y Estudios & Meta.
 
 ## Tipo de proyecto
 
@@ -15,16 +15,17 @@ Página estática: HTML + CSS + JavaScript sin compilar, con módulos (`type="mo
 
 ## Dónde está cada cosa
 
-- `index.html`: estructura de la página y el importmap que carga Three.js.
-- `js/data.js`: todos los textos: zonas y objetos.
-- `js/main.js`: arranque, cámara, interacción y navegación entre zonas.
-- `js/audio.js`: música y lluvia.
-- `js/zones/spaceEnv.js`: el espacio y el entorno.
-- `js/zones/deskZone.js`: Estación Dev.
-- `js/zones/trophyZone.js`: Vitrina & Trofeos.
-- `js/zones/skillsZone.js`: Núcleo León (habilidades).
-- `js/zones/studiesZone.js`: Estudios & Meta.
-- `css/style.css`: estilos de la interfaz.
+- `index.html`: estructura de la página, portada y el importmap que carga Three.js.
+- `js/data.js`: todos los textos: perfil, zonas, etiquetas y la ficha de cada objeto.
+- `js/main.js`: arranque, cámara sobre el riel, etiquetas, fichas, lluvia y música.
+- `js/kit.js`: piezas reutilizables: materiales, texturas dibujadas en canvas, balón y emblema del león.
+- `js/audio.js`: sonido de lluvia y música ambiente.
+- `js/zones/stadium.js`: el estudio (piso de cancha, ventanal, techo) y el estadio de noche bajo la lluvia.
+- `js/zones/deskZone.js`: Estación Dev: escritorio, PC gamer, Monster, LEGO, tocadiscos y Rafa programando.
+- `js/zones/trophyZone.js`: Vitrina & Trofeos: banderines, trofeos de básquet, medallas y trofeo gamer.
+- `js/zones/skillsZone.js`: Núcleo León: el león dorado, las habilidades en órbita y la estación de música.
+- `js/zones/studiesZone.js`: Estudios & Meta: la puerta a la universidad y la línea de meta.
+- `css/style.css`: estilos de la interfaz (tema claro).
 - `server.mjs`: servidor para verla en tu computadora; no se publica.
 
 Para cambiar textos, edita solo `js/data.js`; no hace falta tocar la escena.
@@ -45,12 +46,13 @@ Si te piden publicar o desplegar, sigue **DESPLIEGUE.md** paso a paso (también 
 | Netlify | `https://rafa-estudio-estadio.netlify.app` |
 | Vercel | `https://rafa-estudio-estadio.vercel.app` |
 
-`subir-a-netlify.zip` es la página lista para arrastrar a Netlify Drop (generada el 2026-12-08). **Si cambias la página, vuelve a generarlo** con `zip -r subir-a-netlify.zip index.html css js` y súbelo junto con el cambio.
+`subir-a-netlify.zip` es la página lista para arrastrar a Netlify Drop (generada el 2026-12-09). **Si cambias la página, vuelve a generarlo** con `zip -r subir-a-netlify.zip index.html css js` y súbelo junto con el cambio.
 
-Estado al 2026-12-08: aún no está publicada. Repo: `dannyrafaelfree-beep/Rafa`, rama `main`.
+Estado al 2026-12-09: aún no está publicada. Repo: `dannyrafaelfree-beep/Rafa`, rama `main`.
 
 ## Historia
 
 - 2026-12-08: versión original de dannyrafaelfree-beep.
+- 2026-12-08: rediseño visual completo: el estudio con vista al estadio bajo la lluvia, modelos y materiales nuevos, luz, animaciones e interfaz clara, conservando los textos y las ideas de Rafa.
 - 2026-12-08: guía de despliegue (`DESPLIEGUE.md`), flujo `/desplegar`, configuración de Netlify y Vercel, y `subir-a-netlify.zip` listo para arrastrar.
 

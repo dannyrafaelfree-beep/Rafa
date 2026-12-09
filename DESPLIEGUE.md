@@ -48,7 +48,7 @@ En Netlify no hace falta renombrar el repo: la dirección sale del nombre del pr
 5. Netlify le pone un nombre al azar (tipo `jolly-cupcake-123`). Cámbialo: **Project configuration → General → Project details → Change project name** → `rafa-estudio-estadio` → **Save**.
 6. Listo: `https://rafa-estudio-estadio.netlify.app`.
 
-El zip es una foto de la página al 2026-12-08. Si después cambias algo, vuelve a generarlo (sección 6) y, en tu proyecto de Netlify, entra a **Deploys** y arrastra la carpeta nueva en el recuadro de "drag and drop". O usa A2, que se actualiza sola.
+El zip es una foto de la página al 2026-12-09. Si después cambias algo, vuelve a generarlo (sección 6) y, en tu proyecto de Netlify, entra a **Deploys** y arrastra la carpeta nueva en el recuadro de "drag and drop". O usa A2, que se actualiza sola.
 
 ### A2. Conectado a GitHub (se actualiza sola con cada push)
 
